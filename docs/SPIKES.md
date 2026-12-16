@@ -329,3 +329,19 @@ Build: `xcodebuild -project "xcode/Tab Sidebar/Tab Sidebar.xcodeproj" -scheme "T
 | C9 | PASS, with `grep -nE '"path": "/'` on `project.xcproj` | prints nothing |
 
 Registration (different from K10): the build alone registered the extension. `pluginkit -mAvvv -p com.apple.Safari.web-extension` lists `com.example.tab-sidebar.Extension(1.0)` with the path of the app in `build/`, although nobody opened the app. Not measured: if Safari lists it (V5a, the person steps U3 to U5 of the plan).
+
+### V5a and V5b: the local build in Safari (2026-12-16, the person, Safari 27.2)
+
+| Build | Signature | Result |
+|-------|-----------|--------|
+| V5a, "Sign to Run Locally" | ad hoc, no team | Works after the install steps (U3, U4). After a Safari quit and start it is not active: "Allow unsigned extensions" is necessary again (as K4 says). If it then comes back with its data is not reported. |
+| V5b, Personal Team (free Apple Account in Xcode) | "Apple Development" certificate, Apple certificate chain, team set, no provisioning profile | Works, and it is still there after a Safari quit and start, with "Allow unsigned extensions" off. |
+
+V5b build: the person selected the Personal Team for the two targets in Xcode (this writes two `DEVELOPMENT_TEAM` lines into `project.xcproj`; local, not committed). Then, from the repository root:
+`xcodebuild -project "xcode/Tab Sidebar/Tab Sidebar.xcodeproj" -scheme "Tab Sidebar" -configuration Debug -derivedDataPath build -allowProvisioningUpdates CODE_SIGN_IDENTITY="Apple Development" CODE_SIGN_STYLE=Automatic build`
+Result: `** BUILD SUCCEEDED **`, no warning line; `codesign --verify --deep --strict` has exit code 0; the app has no embedded provisioning profile.
+
+Not measured: if the V5b build still works after 8 days (K5), and after the certificate ends (one year). Xcode 27.3 has no command that lists the teams of an account, so the team selection needs the Xcode window one time.
+
+Safari profiles (the person): in a second Safari profile the extension was not on. By Apple's documentation, each profile has its own list (Settings > Profiles > the profile > Extensions), and extensions are off in a new profile.
+

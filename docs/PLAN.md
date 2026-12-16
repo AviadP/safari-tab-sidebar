@@ -2,7 +2,7 @@
 
 Status: revision 4, 2026-12-16. Revision 3 (2026-12-15) was after the spikes (`docs/SPIKES.md`) and two user decisions (screenshot later; all websites). Revision 4 changes only section 8 and the open questions: the packaging decisions of the user (Q6) and the work package WP5a, "local package" (8.2). Target: Safari 27.2 on macOS 27, loaded with "Add Temporary Extension"; after WP5a also as a local Xcode build.
 Scope of version 1: (1) in-page sidebar with Favorites, Pinned and open tabs, (2) new-tab command bar. The screenshot is out of version 1 (section 7).
-Work state (2026-12-16): WP0 (spikes) done. WP1, WP2 and WP3 built, reviewed and checked in Safari (`docs/SPIKES.md`, acceptance run 1 and the manual results). WP5a part 1 (layout) done: the extension files are in `extension/`. WP5a part 2 (project in `xcode/`, local build) done: C1 to C9 pass (`docs/SPIKES.md`, "WP5a results"). Open: the person steps U3 to U5 of 8.2.6 (V5a).
+Work state (2026-12-16): WP0 (spikes) done. WP1, WP2 and WP3 built, reviewed and checked in Safari (`docs/SPIKES.md`, acceptance run 1 and the manual results). WP5a part 1 (layout) done: the extension files are in `extension/`. WP5a part 2 (project in `xcode/`, local build) done: C1 to C9 pass (`docs/SPIKES.md`, "WP5a results"). V5a and V5b measured (`docs/SPIKES.md`): the ad hoc build needs "Allow unsigned extensions" after each Safari start; the Personal Team build stays on with that setting off. The user's daily install is the Personal Team build (the team id is a local change of `project.xcproj`, not committed). Open: the 8-day check of V5b.
 
 ## 0. Safari facts
 
