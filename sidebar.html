@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Sidebar</title>
+  <link rel="stylesheet" href="shared.css">
+  <link rel="stylesheet" href="sidebar.css">
+  <script src="shared.js" defer></script>
+  <script src="sidebar.js" defer></script>
+</head>
+<body>
+  <main hidden>
+    <section>
+      <ul id="favorites" aria-label="Favorites"></ul>
+    </section>
+    <section>
+      <h2>Pinned</h2>
+      <ul id="pinned" aria-label="Pinned"></ul>
+    </section>
+    <section>
+      <h2>Tabs</h2>
+      <button id="new-tab">+ New Tab</button>
+      <ul id="tabs" aria-label="Tabs"></ul>
+    </section>
+  </main>
+</body>
+</html>

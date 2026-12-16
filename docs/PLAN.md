@@ -1,0 +1,403 @@
+# Tab Sidebar, a Safari Web Extension: Implementation Plan
+
+Status: revision 3, 2026-12-15, after the spikes (`docs/SPIKES.md`) and two user decisions (screenshot later; all websites). Target: Safari 27.2 on macOS 27, loaded with "Add Temporary Extension".
+Scope of version 1: (1) in-page sidebar with Favorites, Pinned and open tabs, (2) new-tab command bar. The screenshot is out of version 1 (section 7).
+Work state: WP0 (spikes) done. WP2 (sidebar) built and reviewed. WP1 and WP3 start from this revision, in parallel.
+
+## 0. Safari facts
+
+### 0.1 From documentation (read 2026-12-13)
+
+"BCD" is MDN browser-compat-data, path under `https://github.com/mdn/browser-compat-data/blob/main/webextensions/`.
+A measured fact (0.2) wins over a row here. Rows F2, F3, F5, F6 and F12 of revision 1 are removed: measured or not used.
+
+| # | Fact | Source |
+|---|------|--------|
+| F1 | New-tab override key is `chrome_url_overrides.newtab`. It has no effect until the user selects the extension in Safari Settings > General. | BCD `manifest/chrome_url_overrides.json`; https://developer.apple.com/videos/play/wwdc2021/10027/ |
+| F4 | `tabs.Tab.favIconUrl` is NOT supported. `tab.url` and `tab.title` are empty strings without host permission for that tab. | BCD `api/tabs.json` |
+| F7 | `storage.sync` does not sync. `storage.session` is supported from 16.4. CORRECTED: the `storage.local` quota is 10 MB in the WebKit source, not 5 MB (M2). | BCD `api/storage.json`; WebKit `WebExtensionContext::quotaForStorageType` |
+| F8 | `history`, `bookmarks`, `search`, `topSites`, `sessions`, `sidePanel`, `sidebarAction` are NOT supported. | BCD `api/history.json`, `bookmarks.json`, `search.json`, `sidePanel.json`; https://webkit.org/b/276833 |
+| F9 | Safari 26+ lets the user change shortcuts in Safari Settings. `commands.update()` is not supported. | https://developer.apple.com/documentation/safari-release-notes/safari-26-release-notes; BCD `api/commands.json` |
+| F10 | `tabs.captureVisibleTab`: default format is JPEG; `<all_urls>` is not required. CORRECTED: the 2021 report that it fails on extension pages is out of date (M8). | BCD `api/tabs.json`; https://developer.apple.com/forums/thread/677897 |
+| F11 | `navigator.clipboard.write` needs a user gesture and a secure context. | https://webkit.org/blog/10855/async-clipboard-api/ |
+| F13 | Content scripts do not run on a site until the user grants access from the toolbar button (one time, one day, or all websites). Safari shows a badge on the toolbar button when access is missing. `permissions.request` cannot grant all sites. | https://developer.apple.com/documentation/safariservices/managing-safari-web-extension-permissions; BCD `api/permissions.json` |
+| F14 | Safari removes a temporary extension after 24 hours or when Safari quits. "Allow unsigned extensions" resets on quit. | https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension |
+
+### 0.2 Measured in Safari 27.2 (evidence: `docs/SPIKES.md`)
+
+| # | Measured fact | Spike |
+|---|---------------|-------|
+| M1 | In a `storage.local.get` result, all empty arrays are ONE shared object, and all empty objects too. A `push` to one shows in the others. `structuredClone` keeps them shared; a JSON copy does not. | X1, S8 |
+| M2 | `storage.local.set` fails with "Exceeded storage quota" when a write makes a key with non-ASCII text much smaller (WebKit bug). The `unlimitedStorage` permission prevents it. `storage.session` has the same check and no such permission. | X4, S9 |
+| M3 | A tab gets a new id only when it goes from an extension page to a website. `tabs.update` then returns the old id and `tabs.get(oldId)` fails. `tabs.onReplaced(added, removed)` fires each time, before `onRemoved` of the old id, also for each new tab that loads an extension page. `tabs.create` returns the final id. Website to website and reload keep the id. | X5, S10 |
+| M4 | The background page is unloaded after about 40 to 120 s idle. It wakes for `tabs` events and messages (proven after 547 s). | S4 |
+| M5 | The extension iframe works under a strict CSP (github.com). It gets `sender.tab.id`. One broadcast reaches the frames in all tabs, also tabs that are not active. | S3 |
+| M6 | The override new-tab page has NO keyboard focus (0 of 6; only the first Cmd+T after a Safari start had it). A navigation of the same tab does not help (0 of 6). A page that the background opens with `tabs.create` has focus from 50 ms (6 of 6 as a redirect, 4 of 4 from a shortcut), and typed text arrives with no click. | S2, S2b |
+| M7 | These shortcuts fire, also from the address bar and on extension pages: `Command+Shift+2`, `Alt+Shift+K`, `Ctrl+Shift+9` (= Command), `MacCtrl+Shift+K`. `MacCtrl+S` and `MacCtrl+Shift+T` did not fire (not explained). WebKit allows at most 4 commands with a shortcut. | S5 |
+| M8 | `captureVisibleTab(null, {format: "png"})` works from `onCommand`, on `https:` pages and on extension pages. `clipboard.write` with a `ClipboardItem` whose value is a Promise from `fetch(dataUrl)` never settled. | S6 |
+| M9 | After a Safari quit and a re-add of the folder: `storage.local`, the new-tab selection and a website grant are all kept. `onInstalled` gives reason `update`. | S1 |
+| M10 | `permissions.getAll().origins` lists single-site grants (for example `*://*.github.com/*`). With only such grants, `contains` for `<all_urls>` is `false`. NOT measured: the result with the "Always Allow on Every Website" grant (V1). | S1, S7 |
+| M11 | With a grant, `tabs.query` gives title and URL for all website tabs. During a load, `onUpdated` can give the URL as the title for a short time. A blank or Start Page tab has an empty URL. | S7 |
+| M12 | `safaridriver` can load the unpacked folder and test background, messages, tab events and the sidebar frame. It cannot fire shortcuts or a real Cmd+T, and cannot answer permission questions. The user's Safari must be closed first. Do not use one tab for an extension page and then a website. | Round 3 automated |
+
+Still to verify (each has an owner step in section 3 or 6):
+- V1: which `permissions` call tells that the all-websites grant is there (D9; WP1 criterion (k)).
+- V2: `sender.url` of a message contains the query string (`?bar=1`), for the top page and for the embedded frame.
+- V3: `content.js` at `document_start` adds the sidebar (the spike used the default `document_idle`).
+
+## 1. Architecture
+
+### 1.1 Components
+
+| Component | Runs in | Job |
+|-----------|---------|-----|
+| Background (`background.js`) | MV3 non-persistent page | Only caller of `tabs` and `windows`, and only writer of `storage`. Answers UI messages. Sends `state.changed`. Handles `commands` and the toolbar button. |
+| Content script (`content.js`, built) | Each web page, top frame | Adds the sidebar iframe, applies `sidebarMode`, reports the page icon. Gets no messages. |
+| Sidebar (`sidebar.html`, built) | Extension page in the iframe | Shows Favorites, Pinned, Tabs. Sends user actions. |
+| Command bar (`newtab.html`) | Extension page | As override page (no `?bar`): asks for the redirect and shows nothing. As `newtab.html?bar=1`: search field, results, and `sidebar.html?bar=1` in a 240 px iframe. |
+
+Background model: `"background": {"scripts": ["background.js"]}`. Proven by S4 (M4). It can be unloaded at any time, so all state is in `storage`.
+Normal state (user decision): the user gives the "Always Allow on Every Website" grant one time from the toolbar button. The extension cannot give it (F13). Single-site grants are not a supported mode, but they must not cause an error.
+Limits that stay with the grant: no content script, and thus no sidebar, on the Safari Start Page, Safari's own pages, PDF tabs and pages of other extensions. `content.js` also skips SVG and XML documents.
+Without the grant: a site with no access has no sidebar and Safari shows its badge on the toolbar button. The sidebar itself shows no banner; the command-bar page does (D9). A tab without access is a normal row: title by the title rule, letter tile, Close, no Pin and no Favorite button. It can be activated and closed.
+
+### 1.2 State model
+
+`storage.local`:
+
+```js
+favorites: Entry[]            // display order, maximum 12 (the limit is only in background.js)
+pinned:    Entry[]            // display order
+sidebarMode: "push" | "hover" // default "push": a missing value is "push"
+icons: { [host: string]: string }  // http(s) icon URL for each host, maximum 500 hosts (drop the oldest key)
+// Entry = { id: string /* crypto.randomUUID() */, url: string, title: string }
+```
+
+`storage.session`: `bindings: { [entryId: string]: number /* tabId */ }`. ASCII only (M2); it is.
+
+Rules for `background.js`:
+1. Never change a value from `storage.get` in place (M1). Build a new value: `[...list, entry]`, `list.filter(...)`, `list.map(...)`, `{ ...map, [key]: value }`. No `push`, `splice`, `delete` or property assignment on it. `structuredClone` is not a fix.
+2. An entry has zero or one bound tab. A bound tab is not in the Tabs list. A binding to a tab that `tabs.query` does not return reads as "unbound".
+3. `tabs.onReplaced(added, removed)`: if a binding has the value `removed`, write it again with `added` (M3). `tabs.onRemoved` does NOT write `bindings` (rule 2 covers it), so the two handlers cannot overwrite each other.
+4. The background never loads a URL into an existing tab. To open a URL "in place" it calls `tabs.create({ url, windowId, index })` first and then `tabs.remove(oldTabId)` (M3, M6). It uses the id that `tabs.create` returns.
+5. Write a storage key only when its value changes (each write causes a broadcast).
+6. No in-memory state: the page can be unloaded at any time (M4).
+7. Constants: `SEARCH_URL = "https://www.google.com/search?q="`, `MAX_FAVORITES = 12`, `BAR_URL = browser.runtime.getURL("newtab.html?bar=1")`.
+
+### 1.3 Message contracts
+
+All code uses the `browser.*` promise API. No `tabs.sendMessage`. No ports.
+
+Request: `browser.runtime.sendMessage({ type, ...fields })`. The background listener returns a Promise of
+`{ ok: true, ...result }` or `{ ok: false, error: "not_found" | "bad_request" }`. An unknown `type` gives `bad_request`.
+`not_found`: the tab or entry is gone; the UI then sends `state.get`. Handlers do not catch API rejections.
+Sender rule (approved 2026-12-15): `page.icon` is the only type that a content script may send. All other types must come from an extension page, that is, `sender.url` starts with `browser.runtime.getURL("")`; if not, the answer is `bad_request`. Content scripts run inside web pages, so they are the less trusted side.
+If V2 shows that `sender.url` is not usable: a content script is a sender with `sender.frameId === 0` and a `sender.tab.url` that is not an extension URL.
+
+`inBar` is decided by the background, not by the sender: `inBar = new URL(sender.url).searchParams.has("bar")` (V2), and `sender.tab.url` must start with the extension base URL (a web page that embeds `sidebar.html?bar=1` is not a command bar).
+It is true for `newtab.html?bar=1` and for the sidebar that this page embeds as `sidebar.html?bar=1`. No message has a `replace` field.
+"Open `url` from the sender" means: if `inBar`, open in place of `sender.tab` (rule 4, same `windowId` and `index`); if not, `tabs.create({ url, windowId: sender.tab.windowId })`.
+"Activate tab T from the sender" means: `tabs.update(T, { active: true })`, `windows.update(its windowId, { focused: true })`; then, if `inBar` and T is not `sender.tab.id`, `tabs.remove(sender.tab.id)`.
+
+| `type` | Fields | Result | Background action |
+|--------|--------|--------|-------------------|
+| `state.get` | none | `state: State` | Build `State` for `sender.tab.windowId`. |
+| `bar.open` | none | none | Sent only by the override page. `tabs.create({ url: BAR_URL, windowId, index })` from `sender.tab`, then `tabs.remove(sender.tab.id)`. |
+| `tab.new` | none | none | `tabs.create({ url: BAR_URL, windowId: sender.tab.windowId })`. If `inBar`: do nothing (the sender is already a command bar). |
+| `tab.activate` | `tabId` | none | Activate the tab from the sender. Missing tab: `not_found`. |
+| `tab.close` | `tabId` | none | `tabs.remove`. Missing tab: `not_found`. |
+| `entry.add` | `list: "favorites" \| "pinned"`, `tabId` | `entry: Entry` | Make an entry from the tab (URL, and title by the title rule). Bind it to the tab. `bad_request` if the URL is not `http(s)`, if favorites are full, or if the tab is already bound to an entry. These checks run inside the queued write, so two requests that arrive together cannot both pass. |
+| `entry.remove` | `id` | none | Delete the entry and its binding. The tab stays open. |
+| `entry.rename` | `id`, `title` | none | Set the title (trimmed, then cut to 200 characters; an empty title: `bad_request`). |
+| `entry.open` | `id` | none | Bound tab exists: activate it from the sender. If not: open `entry.url` from the sender and bind the new tab. |
+| `text.open` | `text` | none | URL test: no space, and it has a `.` or a scheme or is `localhost`. A URL: add `https://` if there is no scheme. The result must parse (`URL.canParse`) and have the scheme `http` or `https`. If not a URL: `SEARCH_URL + encodeURIComponent(text)`. Open it from the sender. `newtab.js` uses exactly the same test for the label of its last row. |
+| `page.icon` | `url` | none | Sent by `content.js`. The host is the host of `sender.url` (the page that sent it), not of `sender.tab.url`. Store `icons[host] = url` only if `url` is `https`, has that same host and has at most 2048 characters. If the icon is on a different host, store `https://<host>/favicon.ico`. Store nothing for a private tab (`sender.tab.incognito`) or a page that is not `https`. In each of these cases the answer is `ok: true`. Reason: a website controls this URL, and the sidebar loads it on other pages (security review, option A). |
+
+```js
+// State
+{ windowId: number, activeTabId: number,          // active tab of the sender's window
+  hasAccess: boolean,                             // true if the all-websites grant is there, see D9
+  canFavorite: boolean,                           // favorites.length < MAX_FAVORITES
+  favorites: EntryView[], pinned: EntryView[],    // EntryView = Entry + { tabId: number|null, icon: string|null }
+  tabs: TabView[] }                               // unbound tabs of ALL normal windows, in window then index order
+// TabView = { id, windowId, title, url, icon: string|null, active: boolean }   // url can be ""
+```
+
+Title rule (M11): `title = tab.title` if it is not empty and not equal to `tab.url`; if not, the host of `tab.url`; if there is no host, `"Untitled"`.
+Host rule: the host is `""` when `URL.canParse(url)` is false (a tab without access has `url: ""`). No handler may throw for such a tab; `entry.add` gives `bad_request`.
+Private windows: `State.tabs` has only the tabs whose `incognito` value is equal to that of `sender.tab`, so private tabs do not show in normal windows.
+`icon` is `icons[host]` or `null`. The sidebar shows `tabs` of `state.windowId`. The command bar searches all tabs but not `state.activeTabId` (itself).
+
+Push: the background sends `browser.runtime.sendMessage({ type: "state.changed" })` with no payload, at most one time in 100 ms, and always after the last event.
+Triggers: `tabs.onCreated`, `onRemoved`, `onUpdated`, `onActivated`, `onMoved`, `onReplaced`, `storage.onChanged` (all areas), and the end of each successful `entry.*` handler.
+The broadcast has no receiver when no UI page is open; the background ignores that rejection.
+A UI page answers `state.changed` with `state.get` if it is visible. It also sends `state.get` on load, on `visibilitychange` and on `pageshow`.
+A message listener in a UI page must return nothing (a returned Promise or `true` would answer messages that are for the background).
+
+### 1.4 Commands, toolbar button, manifest
+
+| Command | `suggested_key.default` | Action |
+|---------|-------------------------|--------|
+| `toggle-sidebar` | `MacCtrl+Shift+K` (exact form proven in M7; the user can change it, F9) | `sidebarMode`: `"hover"` becomes `"push"`, all other values become `"hover"`. |
+
+`action.onClicked` does the same as `toggle-sidebar`. One of the four possible shortcuts is used (M7).
+
+`manifest.json` (WP1), all keys:
+- `manifest_version: 3`, `name`, `version`, `icons`, `action: { default_title, default_icon }`.
+- `permissions: ["tabs", "storage", "unlimitedStorage"]` (M2), `host_permissions: ["<all_urls>"]`.
+- `background: { "scripts": ["background.js"] }`, `chrome_url_overrides: { "newtab": "newtab.html" }`, `commands` as above.
+- `content_scripts: [{ "matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_start", "all_frames": false }]`. If V3 fails, remove `run_at`.
+- `web_accessible_resources: [{ "resources": ["sidebar.html", "sidebar.js", "sidebar.css", "shared.js", "shared.css"], "matches": ["<all_urls>"] }]`.
+
+## 2. File tree
+
+```
+manifest.json     see 1.4
+background.js     message handlers, tab events, command, toolbar button
+shared.js         send(msg); iconElement(view)                    (used by sidebar.js, newtab.js)
+shared.css        colour variables, `color-scheme: light dark`     (used by both pages)
+content.js  sidebar.html  sidebar.js  sidebar.css                  (built)
+newtab.html   newtab.js   newtab.css
+icons/icon.png
+automation/run.mjs   safaridriver runner (main session)
+```
+
+No framework, no bundler, no dependency, no build step. Style: ES2022, `const`/`let`, 2 spaces, double quotes, semicolons, `async`/`await`.
+
+## 3. Work packages
+
+All packages code against 1.2 to 1.4. No package edits a file of another package. WP1 and WP3 run in parallel.
+
+| WP | Owns | State | Input / output |
+|----|------|-------|----------------|
+| WP0 Spikes | `spike/**`, `docs/SPIKES.md` | Done | Section 4. Do not delete `spike/` yet: section 7 needs `spike/shot.js`. |
+| WP1 Core | `manifest.json`, `background.js`, `shared.js`, `shared.css`, `icons/` | To do | In: messages of 1.3. Out: responses, `state.changed`, storage writes. |
+| WP2 Sidebar | `content.js`, `sidebar.html`, `sidebar.js`, `sidebar.css` | Built; one follow-up change | In: `State`, `sidebarMode`. Out: `tab.*`, `entry.*`, `page.icon`. |
+| WP3 Command bar | `newtab.html`, `newtab.js`, `newtab.css` | To do | In: `State`. Out: `bar.open`, `tab.activate`, `entry.open`, `text.open`. |
+| WP5 Packaging and release | The Xcode project (new folder), the help window; after WP1: `icons/` and the name, description and version in `manifest.json` | Later, after WP1 and WP3 pass | Section 8. |
+| Automation | `automation/**` | Main session | The automated checks of section 6. |
+
+`shared.js` and `shared.css` (WP1) are read-only for the other packages. Their API is fixed here:
+- `shared.js` is a classic script with global functions (no `export`). Pages load it with `<script src="shared.js" defer>` before their own script.
+- `send(msg) -> Promise<response>`. `send` never rejects: on a failure it resolves to `{ ok: false, error }`.
+- `iconElement({ icon, title, url }) -> HTMLElement`: one element with no fixed size (the page CSS sets it). It contains an `<img>` for `icon`, or a letter tile (first letter of `title`) when `icon` is `null` or the image fails. The letter tile takes the place of the image inside the same element.
+- `shared.css`: variables `--bg`, `--fg`, `--muted`, `--accent`, `--hover` on `:root`, and `color-scheme: light dark`.
+
+WP2 follow-up change (the only one; the WP2 session or the main session makes it):
+- `sidebar.js`: delete `const MAX_FAVORITES = 12;` (line 2) and change line 118 to `const canFavorite = state.canFavorite;` (D11).
+- No other change: `inBar` needs no code in the sidebar, the background filters `page.icon`, and the sidebar listener already returns nothing.
+
+WP3 notes: `newtab.js` starts with: if `location.search` has no `bar`, then `send({ type: "bar.open" })` and stop (D7). The override page shows only the background colour.
+With `?bar=1`: focus the field at load, embed `<iframe src="sidebar.html?bar=1">`, rank by D3, and send no tab calls of its own.
+
+Acceptance criteria (in Safari, with the all-websites grant if a test does not say a different state):
+
+- WP1: (a) The folder loads without an error in Settings > Extensions. (b) From an extension page, `await browser.runtime.sendMessage({type:"state.get"})` lists all open tabs with titles. Before the grant it also answers with no error, with `hasAccess: false`.
+  (c) `entry.add`, then close the tab in Safari: `state.get` shows the entry with `tabId: null`. (d) Add one favorite when both lists are empty: `pinned` stays empty (M1).
+  (e) Rename a pinned entry to `Über 東京 ✓` (`entry.rename`), then remove it: no storage error (M2). (f) `bar.open` and `text.open` from a `?bar=1` page: the new tab is at the same index and the sender tab is gone.
+  (g) `sender.url` has `?bar=1` for the page and for its embedded sidebar (V2). If not: see D8 fallback. (h) `page.icon` with a `data:` URL does not change `icons`.
+  (i) The toolbar button and Control+Shift+K change `sidebarMode`. (j) After 3 minutes idle, a click in the sidebar still works (M4).
+  (k) V1: run the four calls of D9 in Web Inspector on the command-bar page, one time before and one time after the all-websites grant. Write the eight results in `docs/SPIKES.md` (main session) and set `hasAccess` by D9.
+- WP2 (built; check again with WP1): (a) The sidebar shows on `https://example.com` and on `https://github.com`. (b) A click on a tab row activates that tab.
+  (c) The close button closes the tab and the row goes away in less than one second with no reload. (d) "Pin" moves a tab to Pinned; "Favorite" adds a tile.
+  (e) A pinned entry stays after its tab is closed; a click opens it again. (f) The "Rename" button of a pinned entry renames it; a click on the entry opens it with no delay.
+  (g) Mode `hover`: the sidebar is hidden and shows when the pointer touches the left edge. Mode `push`: the page content starts right of the sidebar.
+  (h) Page CSS does not change the sidebar look (test on a site with heavy global CSS).
+  (i) A narrow window (for example a sign-in pop-up) uses `hover` also when the mode is `push`. (j) A printed page has no sidebar and no added margin.
+  (k) After the extension is added again, an open page has one sidebar, and it works. (l) The sidebar is there before the page paints (V3).
+- WP3: (a) Press Cmd+T and type at once, with no click: the text is in the command bar field (do it 6 times, not only after a Safari start). (b) The tab bar shows one new tab, not two.
+  (c) The sidebar is at the left. A click on a tab row or an entry in it also removes the command-bar tab. (d) Typing filters open tabs, Pinned and Favorites.
+  (e) Enter on a tab row activates that tab and the command-bar tab is gone. (f) `example.com` + Enter: the site opens at the same tab position and the command-bar tab is gone.
+  (g) `hello world` + Enter: the Google search opens in the same way. (h) Arrow keys move the selection; Esc clears the field.
+  (i) If `hasAccess` is false, a banner above the field says: "The sidebar is not on for all websites. Open a website, click the toolbar button of this extension, and select Always Allow on Every Website. You do this one time."
+  The banner does not take the focus and does not block the page. It is gone at the next Cmd+T after the grant.
+
+## 4. Spike results
+
+All evidence, steps and raw results are in `docs/SPIKES.md`. Section 0.2 has the facts.
+
+| # | Assumption | Result | Effect on the plan |
+|---|------------|--------|--------------------|
+| S1 | State survives a quit and a re-add | PASS | No export/import, no `seed.json`. R1 goes down. |
+| S2 | Typed keys go to the override page | FAIL; PASS with a redirect | `bar.open` (D7). |
+| S3 | Extension iframe under a strict CSP, broadcast | PASS (`http:` and PDF not tested) | D1 option A stays. `content.js` skips PDF itself. |
+| S4 | Background wakes after idle | PASS | No service worker. |
+| S5 | Shortcuts fire | PASS for 4 forms; `MacCtrl+S` failed | `toggle-sidebar` is `MacCtrl+Shift+K`. |
+| S6 | Capture; Copy | Capture PASS; Copy FAIL for one method, three not tested | Out of version 1; section 7. |
+| S7 | `tabs.query` titles, `tabs.update`, `tabs.remove` | PASS, with X5 | Title rule; rule 4 in 1.2. |
+| S8 to S10 (X1, X4, X5) | Shared empty values in storage results; quota bug; tab id changes | Confirmed; `unlimitedStorage` fix confirmed | Rules 1, 3 and 4 in 1.2; manifest permission. |
+
+## 5. Design choices
+
+### 5.1 Decided before the spikes (unchanged; D4 and D10 were screenshot choices, now in section 7)
+
+| # | Choice | Decision | Why (other options) |
+|---|--------|----------|---------------------|
+| D1 | Sidebar isolation | Extension-page iframe | The page cannot read tab titles or restyle it; proven in S3. (Shadow DOM: UI in the page DOM, needs `tabs.sendMessage`. No in-page sidebar: misses priority 1.) |
+| D2 | Page shift | `sidebarMode`, default `push` (user decision) | No mode is correct for all sites. (`push` only: covers fixed headers. `hover` only: not always visible.) |
+| D3 | Ranking | Substring filter on title and URL; groups Tabs, Pinned, Favorites, then one "Open URL" or "Search the web" row; prefix matches first; a URL text puts "Open URL" first | About 15 lines, predictable. (Fuzzy score: more tuning. No ranking: not a command bar.) |
+| D5 | Tab icons | `content.js` reports the icon; letter tile as fallback | Safari has no `favIconUrl` (F4). (Letter only: weak tiles. `/favicon.ico` always: wrong for many sites.) |
+| D6 | Entry-to-tab link | `bindings` in `storage.session` | One tab for each entry, also after it navigates. (URL match: wrong tab when two tabs share a site.) |
+
+### 5.2 New choices after the spikes
+
+**D7. Keyboard focus for Cmd+T (M6).** Severity: high; without a fix, priority 2 does not work.
+
+| Option | Pros | Cons |
+|--------|------|------|
+| A. Always redirect: the override page sends `bar.open` | One code path. Proven 6 of 6. No timer. | One more tab is made and removed for each Cmd+T (short flicker), also for the first Cmd+T after a start, which had focus. |
+| B. Redirect only if `document.hasFocus()` is false after 50 ms | No flicker in the one case that has focus. | Two paths and a timer. The saved case is one Cmd+T for each Safari start. A late focus change gives a wrong decision. |
+| C. No redirect; a third shortcut opens the command bar (focus 4 of 4) | Cheapest: no new message. | Cmd+T stays without focus. This is against the user decision for Cmd+T. |
+
+Recommendation: A. B saves 50 ms one time for each Safari start and costs a second path. C can be added later as a third command if the user wants it.
+
+**D8. Who decides that the sender tab is used up (gap: a click in the embedded sidebar left the blank tab open).** Severity: medium, cosmetic (one stray tab for each click).
+
+| Option | Pros | Cons |
+|--------|------|------|
+| A. The background reads `?bar=1` from `sender.url` | No `replace` field, no change in WP2, one rule for the page and the embedded frame. | Depends on V2 (query string in `sender.url`). |
+| B. Each UI sends `replace: true` when it is in the command-bar tab | No dependency on `sender.url`. | `sidebar.js` must find out where it is embedded (`location.search`), and send the flag in three messages. |
+| C. Do nothing | Cheapest. | The stray tab stays. |
+
+Recommendation: A. Fallback if V2 fails: B in its smallest form: `send()` in `shared.js` adds `inBar: location.search.includes("bar")` to each message and the background reads `msg.inBar` (WP1 only; still no WP2 change).
+
+**D9. How the UI knows that the all-websites grant is missing (M10, V1).** Severity: medium for the first run (without the grant most of the product is absent), zero after it.
+
+| Option | Pros | Cons |
+|--------|------|------|
+| A. `hasAccess` from one `permissions` call; banner on the command-bar page only | One call. The user sees the banner at each Cmd+T until the grant. No WP2 change. | The correct call is not measured (V1). No notice inside the sidebar (a page that has the sidebar already has access). |
+| B. No `hasAccess`; a banner that the user closes (`accessHintClosed` in storage, one more message) | Needs no measurement. | Shows also after the grant until the user closes it. One more key, message and button. |
+| C. Nothing | Cheapest. Safari shows a badge on the toolbar button (F13). | A new user gets no explanation for an almost empty product. |
+
+Recommendation: A. V1 decides the call. WP1 criterion (k) measures these four, before and after the grant:
+1. `permissions.contains({ origins: ["<all_urls>"] })` (measured `false` with single-site grants, M10)
+2. `permissions.contains({ origins: ["*://*/*"] })`
+3. `permissions.contains({ origins: ["https://access-probe.invalid/*"] })` (a host that has no single-site grant)
+4. `(await permissions.getAll()).origins`
+
+`hasAccess` uses the first of 1 to 3 that is `false` before and `true` after the grant. If none is, it uses a pattern that 4 shows only after the grant.
+If 4 also shows no difference: option B (a follow-up change in WP1 and WP3). WP1 starts with call 1; the `State` field does not change in any of these cases.
+
+**D11. Favorites limit in two places.** Recommendation: `State.canFavorite` from the background; the sidebar keeps no number (two-line WP2 change).
+Options not taken: keep both constants (cheapest, but they can drift); no limit (the tile grid then grows without end).
+
+**D12. Long `data:` icon URLs in `page.icon`.** Recommendation: the background ignores a URL that is not `http(s)` or is longer than 2048 characters; that host gets the letter tile.
+Options not taken: store all (each `state.get` then carries the data for each tab); filter in `content.js` (a WP2 change, and the background must still defend itself).
+
+## 6. Risks and test checklist
+
+| # | Risk | Severity | Mitigation |
+|---|------|----------|------------|
+| R1 | Temporary install: after each Safari quit the user must turn on "Allow unsigned extensions" and add the folder again (two actions; the time is not measured). Data, new-tab selection and grants are kept (M9). Removal after 24 hours with Safari open (F14) is not measured. | Medium (was high). | None in code. A permanent install needs Xcode (Q1). |
+| R2 | The Cmd+T redirect shows a short flicker, and a Safari update can change the focus behaviour again. A command-bar tab that stays open has an extension address; with a temporary install that address is dead after a Safari restart (the base URL changes at each re-add) and the tab shows an error. | Low to medium. | WP3 criterion (a) is in the person checklist for each Safari update. Option C of D7 as a second way. |
+| R3 | The sidebar loads again on each navigation. It is absent on the Start Page, Safari's own pages, PDF tabs and pages of other extensions, also with the grant. | Medium, cosmetic, permanent. | Accepted. The command-bar page embeds the sidebar. |
+| R4 | Before the all-websites grant, most pages have no sidebar and tabs can have no title (F4). The extension cannot give the grant. | Medium, one user action, one time (the grant is kept, M9). | Banner on the command-bar page (D9). A tab without access causes no error (host rule). |
+| R5 | Push mode hides the left part of fixed page headers. | Low, cosmetic. | Control+Shift+K changes to `hover`. |
+| R6 | A hostile page covers or moves the iframe to steal a click, for example on "Remove favorite". | Low to medium. No data leaves the frame, but a click can delete an entry. | `content.js` puts the frame in a closed shadow root, so a page cannot read the extension address or make hidden copies. A confirm step for removal is a later option. |
+| R7 | Tab id changes (M3) make a binding stale. | Low after rules 3 and 4; the background never causes the change itself. | `onReplaced`; a stale binding reads as unbound. |
+| R8 | A future edit of `background.js` changes a storage value in place (M1): one list then shows in the other. | Medium if it occurs (wrong data is saved). | Rule 1; WP1 criterion (d) as an automated check. |
+
+Automated checks (`node automation/run.mjs` approach, M12; Safari closed first; a person answers the website questions):
+
+- A1. The folder loads. Before a grant, with a website tab open: `state.get` gives the `State` shape of 1.3 with no error and `hasAccess: false`. Then WP1 criteria (c), (d), (e), (f), (g), (h).
+- A2. Tab events: open, activate and close a website tab; each change gives one `state.changed` and a correct `State`.
+- A3. `entry.open` two times for one entry: one tab only. Then a second entry: bindings do not mix.
+- A4. After the grant, the sidebar frame is in `example.com` and its `state.get` works (also V3, with a note if a person had to answer).
+- A5. Wait 150 s, then send `state.get`: the background answers (M4).
+
+Person checklist:
+
+- P1. Safari > Settings > Advanced: "Show features for web developers". Developer tab: "Allow unsigned extensions".
+  Then "Add Temporary Extension…", select `<repository>`. No error in Settings > Extensions.
+- P2. Settings > General: select the extension for new tabs. (After the first time it is kept, M9.)
+- P3. Press Cmd+T: the banner of WP3 criterion (i) shows. Do WP1 criterion (k), first part. Open `https://example.com`, click the toolbar button, select "Always Allow on Every Website" (not a single website).
+  Do WP1 criterion (k), second part. Press Cmd+T: the banner is gone. Open two more websites: each has the sidebar with no question from Safari.
+- P4. Sidebar: WP2 criteria (a) to (l), with the page reload and the print preview.
+- P5. Press Control+Shift+K and the toolbar button: the mode changes each time.
+- P6. Command bar: WP3 criteria (a) to (i). Do (a) six times.
+- P7. Open a PDF and the Start Page: no sidebar, no error; Cmd+T and Control+Shift+K work.
+- P8. Develop menu > Web Inspector for the extension background page: no uncaught errors.
+- P9. Quit Safari, start it, do P1: favorites, pinned entries, new-tab selection and grants are still there.
+
+## 7. Later (not in version 1)
+
+Screenshot (user decision, 2026-12-15: put aside). To start again, use this:
+- Proven (M8): `tabs.captureVisibleTab(null, { format: "png" })` works from `commands.onCommand`, on `https:` pages and on extension pages. `Command+Shift+2` fires (M7), and three shortcut slots are free.
+- Open: the copy method. A `ClipboardItem` whose value is a Promise from `fetch(dataUrl)` never settled. Three candidates are written in `spike/shot.js` and not tested by a person:
+  (A) `ClipboardItem` with a PNG `Blob` that is built with `atob` before the click, (B) the same with a Promise of that `Blob`, (C) select the image and `document.execCommand("copy")`.
+  Test them in order in Preview (`docs/SPIKES.md`, round 3, step 8). If none works: no Copy button, and the text "Right-click the image > Copy Image".
+- Earlier design: capture the visible tab in the background, keep the data URL in memory, show it in an extension page with Copy and Save; no region select. Not measured: capture on a tab without access, and a download from an extension page.
+
+## 8. Packaging and public release (WP5)
+
+Plan only. WP5 starts after WP1 and WP3 pass; it changes nothing in sections 1 to 3. Target: macOS only (the sidebar and Cmd+T are desktop functions).
+Xcode is not on this Mac (checked 2026-12-15: `xcode-select -p` gives the Command Line Tools, and `xcrun` finds no packager). Facts read 2026-12-15:
+
+| # | Fact | Source |
+|---|------|--------|
+| K1 | The command-line packager is `xcrun safari-web-extension-packager <folder>` (old name: `safari-web-extension-converter`). It makes an Xcode project with a macOS app that contains the extension. By default the project points to the original files; `--copy-resources` copies them. Options: `--macos-only`, `--app-name`, `--bundle-identifier`. | https://developer.apple.com/documentation/safariservices/packaging-a-web-extension-for-safari |
+| K2 | App Store Connect has the same packager as a web tool: upload the files from a browser, with no Mac and no Xcode. It needs the Apple Developer Program. The result goes to TestFlight and the App Store. Packaging time comes from the 25 Xcode Cloud hours per month of the membership. | https://developer.apple.com/documentation/safariservices/packaging-and-distributing-safari-web-extensions-with-app-store-connect; https://developer.apple.com/videos/play/wwdc2026/216/ |
+| K3 | To distribute, you must be in the Apple Developer Program: 99 USD per year. An individual needs two-factor authentication and the legal name, which is shown as the seller name. | https://developer.apple.com/documentation/safariservices/distributing-your-safari-web-extension; https://developer.apple.com/programs/enroll/ |
+| K4, K5 | A build from a person who is not in the program is not signed with a development certificate. Safari ignores it until "Allow unsigned extensions" is on, and that setting resets at each Safari quit. K5: free account ("Personal Team" in Xcode): provisioning profiles expire 7 days after issue (written for installs on a device). | https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension; https://developer.apple.com/support/compare-memberships/ |
+| K6, K7 | Release outside the Mac App Store: sign with Developer ID and notarize; also program only. TestFlight: a build can be tested for 90 days, with up to 100 internal testers. K7: App Review typically completes 50% of submissions in less than 24 hours and 90% in less than 48 hours. | K3 source 1; https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/; https://developer.apple.com/distribute/app-review/ |
+| K8, K9 | Review rules that apply here: 4.4 (the containing app should have some function, such as help and settings; the marketing text must name the extension; no advertising or purchases in the extension); 4.4.2 (must run on the current Safari; no interference with Safari UI; no access to more websites than strictly necessary); 4.1(c) and 5.2.1 (no icon, brand, product name or trademark of another developer; no copycat name or metadata); 5.1.1(i) (a privacy policy link in App Store Connect and in the app, for all apps). K9, privacy label: "collect" means to transmit data off the device so that the developer or its partners can access it for longer than the request needs. | https://developer.apple.com/app-store/review/guidelines/; https://developer.apple.com/app-store/app-privacy-details/ |
+
+### 8.1 Ways to a permanent install and a public release
+
+| Option | Needs | Pros | Cons |
+|--------|-------|------|------|
+| A. Xcode project from the K1 packager | Full Xcode (free). For a release: the program (99 USD per year), then Archive and upload to App Store Connect, or Developer ID plus notarization. | The user's decision. Local builds on this Mac. Full control of the containing app (help page, privacy link, K8). Both release channels. | Xcode install. Without the program the build is unsigned (K4): "Allow unsigned extensions" stays a daily action. |
+| B. App Store Connect web packager (K2) | The program from day one. No Xcode. | Smallest tool chain. A TestFlight build is signed, so it is a permanent install with no daily action (a new build each 90 days). | The containing app is generated, so the help and privacy link of K8 cannot be added (not confirmed). Forum reports say the upload section is missing for some accounts (not confirmed): https://developer.apple.com/forums/thread/845253. Each test build is an upload. |
+| C. Stay temporary until the release work starts | Nothing. | Zero cost and zero work now. Proven (M9): two actions for each Safari start, nothing lost. | Not permanent. |
+
+Recommendation: C for development (already decided in Q1), then A for WP5. Use B only if Xcode cannot be installed. The program is necessary for each public way, and it is also the only documented way to remove the daily "Allow unsigned extensions" action.
+
+### 8.2 Local Xcode build with a free Apple ID
+
+By K4, Safari still needs "Allow unsigned extensions" at each start, because the build is not signed with a program certificate. The gain over the temporary install is small: the folder is not added again and the 24-hour removal (F14) does not apply.
+Validity: K5 gives 7 days for device profiles; if this limit applies to a Mac app that runs locally is not stated. V5 (first WP5 step, about 10 minutes after Xcode is installed): build with "Sign to Run Locally" and with the Personal Team, quit Safari, and record for each if the setting is necessary and if the extension is still there after 8 days.
+
+### 8.3 What the review needs for this extension
+
+- `<all_urls>` (4.4.2): the function is a sidebar in each page, so all websites are necessary. Say this in the review notes. This is the largest rejection risk; the result is a reviewer decision.
+- `tabs`: no rule names it. Titles and URLs of all tabs stay on the device; say this in the privacy policy.
+- New-tab override and in-page sidebar (4.4.2, "Safari UI"): the override is an official manifest key that the user must select (F1); the sidebar is inside the page content. The redirect of D7 (one tab opens and closes) is not hidden behaviour, but tell it in the review notes.
+- Privacy policy (5.1.1(i)): a public URL, and the same link in the containing app. Label (K9): favorites, pinned entries and icon URLs are only in `storage.local`; icon images load over `https` from the host of each open tab and of each pinned or favorite entry, also when that site is not open (say this in the privacy policy); a search goes to Google only when the user sends it. Nothing goes to the developer, so the answer is probably "Data Not Collected". This is the developer's declaration, not confirmed by Apple.
+- Name, icon, look (4.1, 5.2.1): no name of another browser product in the app name, extension name, icon, description, keywords or screenshots, and no copy of the icon or colours of such a product. Do not use the Google logo.
+- Containing app (4.4): one window with the steps to turn the extension on, the all-websites grant, the new-tab selection, and the privacy link.
+
+### 8.4 Changes before a public release (sized by need)
+
+| Change | Need |
+|--------|------|
+| Icons in an own design: extension PNG of 48, 64, 96, 128, 256 and 512 px, toolbar PNG of 16, 19, 32 and 38 px, and the app icon set of the containing app | Must (https://developer.apple.com/documentation/safariservices/creating-a-safari-web-extension). The single `icons/icon.png` is not sufficient. |
+| Final name, `description`, bundle identifier; no name of another browser product in a file of the repository (decided 2026-12-16) | Must (K8). The DOM id in `content.js` was renamed to `tab-sidebar-hot-zone` on 2026-12-15. |
+| Ship only the extension files: not `spike/`, `automation/`, `docs/`, `.git` | Must. The K1 packager points to the given folder, so WP5 moves the extension files to a subfolder (one `git mv`, one path in `automation/run.mjs`) or uses `--copy-resources` from a clean copy. |
+| Help window, privacy policy page and link, review notes | Must (K8). |
+| Icons: the background loads each icon one time and stores it (security review, option D) | Decide before the release. With same-host icons (now), a site still gets a request each time its row shows. |
+| Stricter manifest: an explicit `content_security_policy`, and only `sidebar.html` as a web-accessible resource | Optional hardening, after a test in Safari. |
+| First run before the all-websites grant: `state.get` can wait 2 minutes, so the sidebar, the command bar and the grant banner stay empty (SPIKES.md, "State before a grant" and "Source check after the run") | Decide before the release; open, no fix approved. Measure first (one `tabs.query` at a time), then select: banner before the tab data, or one shared `tabs.query` in the background. Does not occur after the grant. |
+| `version`: `1.0.0`, three numbers, higher for each release | Must for the store (build-number rules: not verified today). |
+| `default_locale` with `_locales`; the Google search URL as a setting | Not necessary for the review. Add the locales with a second language. Safari gives no API for the default engine (F8), so a setting is a user feature for later. |
+
+### 8.5 Steps and order
+
+Only the user (start the long ones first):
+1. Enroll in the Apple Developer Program (K3). Apple gives no time; reports go from 2 days to weeks (not confirmed). Start it when WP1 and WP3 pass, or now if the daily action is a problem. Cost starts at the purchase.
+2. In parallel: install Xcode from the Mac App Store and sign in with the Apple Account (download time not verified).
+3. After 1: accept the agreements in App Store Connect; make the app record (name, bundle identifier, SKU); put the privacy policy at a public URL.
+4. Last: screenshots, description, privacy label, review notes, Submit. Review time: K7.
+
+A coding session (after step 2): run the K1 packager, V5, the changes of 8.4, the help window, the policy text as a draft, `xcodebuild` and the archive. It cannot sign in, pay, accept agreements or submit.
+
+### 8.6 What does not change now
+
+Sections 1 to 3, the manifest keys, the file layout in the repository root and the temporary install stay as they are for WP1 and WP3. No localization, no settings page.
+One decision is cheaper now than later: new code and UI text must not contain the name of another browser product (name, ids, comments, documents). The name is "Tab Sidebar" (decided 2026-12-16; the store confirms it only when the app record is made). The bundle identifier can wait until step 3.
+
+## Open questions for the user
+
+- Q1. Answered 2026-12-15: a permanent build with Xcode, and a public release later ("i want to make it public eventually"). Development and the acceptance tests stay on the temporary install. Packaging and release are a later work package (WP5). Name in the manifest: "Tab Sidebar" (neutral; no trademark of another company). See section 8: by Apple's documentation, Xcode alone does not remove the daily "Allow unsigned extensions" action; that needs the paid Apple Developer Program, which a public release needs in any case.
+- Q2. Resolved by S2b: the override page redirects to a tab that has focus (D7). No user action.
+- Q3. Answered: Google. Q4. Answered: default `push`.
+- Q5. Answered 2026-12-15: the extension must work on every website. You give the "Always Allow on Every Website" grant one time in step P3; in the spike rounds you gave single-site grants. The screenshot copy test is in section 7.

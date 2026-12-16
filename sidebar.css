@@ -1,0 +1,167 @@
+/* Colour variables come from shared.css. The frame that contains this page sets the width. */
+* {
+  box-sizing: border-box;
+}
+
+html {
+  height: 100%;
+  background: var(--bg);
+  border-right: 1px solid var(--hover);
+}
+
+body {
+  margin: 0;
+  padding: 10px 8px;
+  color: var(--fg);
+  font: 13px system-ui;
+}
+
+section {
+  margin-bottom: 14px;
+}
+
+section:has(#favorites:empty, #pinned:empty) {
+  display: none;
+}
+
+h2 {
+  margin: 0 8px 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+button:disabled {
+  opacity: 0.4;
+}
+
+li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding-right: 4px;
+  border-radius: 8px;
+}
+
+li:hover,
+li[aria-current],
+#new-tab:hover {
+  background: var(--hover);
+}
+
+li[aria-current] {
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+.open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px;
+  text-align: left;
+}
+
+/* The first child is the result of iconElement(). */
+.open > :first-child {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Action buttons */
+li > button:not(.open) {
+  display: none;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--muted);
+}
+
+li:hover > button:not(.open),
+li:focus-within > button:not(.open) {
+  display: block;
+}
+
+li > button:not(.open):hover {
+  color: var(--fg);
+}
+
+li > input {
+  flex: 1;
+  min-width: 0;
+  margin-left: 4px;
+  font: inherit;
+}
+
+#new-tab {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--muted);
+  text-align: left;
+}
+
+/* Favorites: tiles with an icon only */
+#favorites {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+#favorites li {
+  height: 44px;
+  padding: 0;
+  background: var(--hover);
+}
+
+#favorites li[aria-current] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+#favorites .open {
+  justify-content: center;
+}
+
+#favorites .open > :first-child {
+  width: 20px;
+  height: 20px;
+}
+
+#favorites .title {
+  display: none;
+}
+
+#favorites li > button:not(.open) {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 16px;
+  height: 16px;
+}

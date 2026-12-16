@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sidebar spike dashboard</title>
+<style>
+  body { font: 14px system-ui; margin: 16px; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { border: 1px solid #999; padding: 4px 6px; vertical-align: top; text-align: left; }
+  td:nth-child(2) { font-weight: bold; white-space: nowrap; }
+  td:nth-child(3), pre { font: 12px ui-monospace, monospace; white-space: pre-wrap; }
+  tr.PASS td:nth-child(2) { color: #070; }
+  tr.FAIL td:nth-child(2) { color: #c00; }
+  input { font-size: 16px; width: 20em; }
+</style>
+</head>
+<body>
+<h1>Sidebar spike: S1 to S10</h1>
+<p id="error" style="color: #c00; font-weight: bold"></p>
+<p id="strategy" style="font-size: 32px; font-weight: bold">Wait…</p>
+<p id="next" style="font-size: 24px"></p>
+<p><input id="typed" autofocus></p>
+<p><button id="start">Start S2b</button> <button id="run">Run S10</button> <b id="s10"></b></p>
+<p id="focus"></p>
+<pre id="keys"></pre>
+<p>Status is set from the evidence. NOT RUN YET after you did the step of that row means FAIL.</p>
+<table>
+  <thead><tr><th>#</th><th>Status</th><th>Evidence</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<h2>Open tabs</h2>
+<pre id="tabs">tabs.query({}) running…</pre>
+<h2>Results as JSON</h2>
+<p><button id="copy">Copy JSON</button> <button id="refresh">Refresh</button> <span id="copied"></span></p>
+<textarea id="json" readonly rows="14" style="width: 100%"></textarea>
+<script src="newtab.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>New Tab</title>
+  <link rel="stylesheet" href="shared.css">
+  <link rel="stylesheet" href="newtab.css">
+  <script src="shared.js" defer></script>
+  <script src="newtab.js" defer></script>
+</head>
+<body>
+  <!-- A template, so that the override page does not load the sidebar frame. -->
+  <template>
+    <iframe src="sidebar.html?bar=1" title="Sidebar"></iframe>
+    <main>
+      <p id="access" hidden>The sidebar is not on for all websites. Open a website, click the toolbar button of this extension, and select Always Allow on Every Website. You do this one time.</p>
+      <input id="query" type="text" aria-label="Command bar" placeholder="Search tabs and the web, or type a URL" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+      <ul id="results" aria-label="Results"></ul>
+    </main>
+  </template>
+</body>
+</html>

@@ -1,0 +1,78 @@
+{
+  "manifest_version": 3,
+  "name": "Sidebar spike",
+  "version": "0.0.4",
+  "description": "Throwaway spike for docs/PLAN.md section 4 (S1 to S10).",
+  "permissions": [
+    "tabs",
+    "storage",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ],
+    "persistent": false
+  },
+  "action": {
+    "default_title": "Sidebar spike"
+  },
+  "commands": {
+    "screenshot": {
+      "suggested_key": {
+        "default": "Command+Shift+2",
+        "mac": "Command+Shift+2"
+      },
+      "description": "S6: capture the visible tab"
+    },
+    "open-command-bar-alt-shift-k": {
+      "suggested_key": {
+        "default": "Alt+Shift+K",
+        "mac": "Alt+Shift+K"
+      },
+      "description": "S5 candidate (Option+Shift+K), opens the dashboard"
+    },
+    "open-command-bar-ctrl-shift-9": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+9",
+        "mac": "Ctrl+Shift+9"
+      },
+      "description": "S5 candidate (Ctrl = Command on Mac: Command+Shift+9), opens the dashboard"
+    },
+    "open-command-bar-macctrl-shift-k": {
+      "suggested_key": {
+        "default": "MacCtrl+Shift+K",
+        "mac": "MacCtrl+Shift+K"
+      },
+      "description": "S5 candidate (Control+Shift+K), opens the dashboard"
+    }
+  },
+  "chrome_url_overrides": {
+    "newtab": "newtab.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "all_frames": false
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "frame.html",
+        "frame.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
+}
