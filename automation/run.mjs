@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("../extension", import.meta.url));
 const DRIVER = process.env.SAFARIDRIVER ?? "/usr/bin/safaridriver"; // a fake driver can test the runner without Safari
 const EXTENSION_FILES = ["manifest.json", "background.js", "shared.js", "shared.css", "content.js", "sidebar.html",
   "sidebar.js", "sidebar.css", "newtab.html", "newtab.js", "newtab.css", "icons"];

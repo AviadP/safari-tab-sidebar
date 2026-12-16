@@ -7,7 +7,7 @@ import { mock, test } from "node:test";
 import { compileFunction } from "node:vm";
 
 // Safari loads background.js as a classic script. Here it is a function body with "browser" as the parameter.
-const runBackground = compileFunction(readFileSync(new URL("../background.js", import.meta.url), "utf8"), ["browser"], {
+const runBackground = compileFunction(readFileSync(new URL("../extension/background.js", import.meta.url), "utf8"), ["browser"], {
   filename: "background.js",
 });
 const BASE_URL = "safari-web-extension://0f3c/";

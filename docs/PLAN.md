@@ -1,8 +1,8 @@
 # Tab Sidebar, a Safari Web Extension: Implementation Plan
 
-Status: revision 3, 2026-12-15, after the spikes (`docs/SPIKES.md`) and two user decisions (screenshot later; all websites). Target: Safari 27.2 on macOS 27, loaded with "Add Temporary Extension".
+Status: revision 4, 2026-12-16. Revision 3 (2026-12-15) was after the spikes (`docs/SPIKES.md`) and two user decisions (screenshot later; all websites). Revision 4 changes only section 8 and the open questions: the packaging decisions of the user (Q6) and the work package WP5a, "local package" (8.2). Target: Safari 27.2 on macOS 27, loaded with "Add Temporary Extension"; after WP5a also as a local Xcode build.
 Scope of version 1: (1) in-page sidebar with Favorites, Pinned and open tabs, (2) new-tab command bar. The screenshot is out of version 1 (section 7).
-Work state: WP0 (spikes) done. WP2 (sidebar) built and reviewed. WP1 and WP3 start from this revision, in parallel.
+Work state (2026-12-16): WP0 (spikes) done. WP1, WP2 and WP3 built, reviewed and checked in Safari (`docs/SPIKES.md`, acceptance run 1 and the manual results). WP5a part 1 (layout) done: the extension files are in `extension/`. WP5a part 2 waits for the Xcode licence and the bundle identifier prefix.
 
 ## 0. Safari facts
 
@@ -152,14 +152,17 @@ A message listener in a UI page must return nothing (a returned Promise or `true
 ## 2. File tree
 
 ```
-manifest.json     see 1.4
-background.js     message handlers, tab events, command, toolbar button
-shared.js         send(msg); iconElement(view)                    (used by sidebar.js, newtab.js)
-shared.css        colour variables, `color-scheme: light dark`     (used by both pages)
-content.js  sidebar.html  sidebar.js  sidebar.css                  (built)
-newtab.html   newtab.js   newtab.css
-icons/icon.png
-automation/run.mjs   safaridriver runner (main session)
+extension/           all files of the extension, and only these (WP5a, E1)
+  manifest.json      see 1.4
+  background.js      message handlers, tab events, command, toolbar button
+  shared.js          send(msg); iconElement(view)                    (used by sidebar.js, newtab.js)
+  shared.css         colour variables, `color-scheme: light dark`     (used by both pages)
+  content.js  sidebar.html  sidebar.js  sidebar.css
+  newtab.html   newtab.js   newtab.css
+  icons/icon.png
+test/background.test.mjs   unit tests of the background (`node --test test/`)
+automation/run.mjs         safaridriver runner (main session)
+xcode/                     Xcode project (WP5a part 2, not made yet)
 ```
 
 No framework, no bundler, no dependency, no build step. Style: ES2022, `const`/`let`, 2 spaces, double quotes, semicolons, `async`/`await`.
@@ -174,7 +177,7 @@ All packages code against 1.2 to 1.4. No package edits a file of another package
 | WP1 Core | `manifest.json`, `background.js`, `shared.js`, `shared.css`, `icons/` | To do | In: messages of 1.3. Out: responses, `state.changed`, storage writes. |
 | WP2 Sidebar | `content.js`, `sidebar.html`, `sidebar.js`, `sidebar.css` | Built; one follow-up change | In: `State`, `sidebarMode`. Out: `tab.*`, `entry.*`, `page.icon`. |
 | WP3 Command bar | `newtab.html`, `newtab.js`, `newtab.css` | To do | In: `State`. Out: `bar.open`, `tab.activate`, `entry.open`, `text.open`. |
-| WP5 Packaging and release | The Xcode project (new folder), the help window; after WP1: `icons/` and the name, description and version in `manifest.json` | Later, after WP1 and WP3 pass | Section 8. |
+| WP5 Packaging and release | WP5a: the folder `extension/`, `.gitignore`, the Xcode project in `xcode/`. WP5b: the help window, `extension/icons/`, and the name, description and version in `extension/manifest.json` | WP5a part 1 done 2026-12-16; part 2 next; WP5b after enrollment | Section 8. |
 | Automation | `automation/**` | Main session | The automated checks of section 6. |
 
 `shared.js` and `shared.css` (WP1) are read-only for the other packages. Their API is fixed here:
@@ -288,7 +291,7 @@ Options not taken: store all (each `state.get` then carries the data for each ta
 
 | # | Risk | Severity | Mitigation |
 |---|------|----------|------------|
-| R1 | Temporary install: after each Safari quit the user must turn on "Allow unsigned extensions" and add the folder again (two actions; the time is not measured). Data, new-tab selection and grants are kept (M9). Removal after 24 hours with Safari open (F14) is not measured. | Medium (was high). | None in code. A permanent install needs Xcode (Q1). |
+| R1 | Temporary install: after each Safari quit the user must turn on "Allow unsigned extensions" and add the folder `extension/` again (two actions; the time is not measured). Data, new-tab selection and grants are kept (M9). Removal after 24 hours with Safari open (F14) is not measured. | Medium (was high). | None in code. WP5a (8.2) is expected to remove the second action (V5a, not measured); the first one needs the paid program (K4). |
 | R2 | The Cmd+T redirect shows a short flicker, and a Safari update can change the focus behaviour again. A command-bar tab that stays open has an extension address; with a temporary install that address is dead after a Safari restart (the base URL changes at each re-add) and the tab shows an error. | Low to medium. | WP3 criterion (a) is in the person checklist for each Safari update. Option C of D7 as a second way. |
 | R3 | The sidebar loads again on each navigation. It is absent on the Start Page, Safari's own pages, PDF tabs and pages of other extensions, also with the grant. | Medium, cosmetic, permanent. | Accepted. The command-bar page embeds the sidebar. |
 | R4 | Before the all-websites grant, most pages have no sidebar and tabs can have no title (F4). The extension cannot give the grant. | Medium, one user action, one time (the grant is kept, M9). | Banner on the command-bar page (D9). A tab without access causes no error (host rule). |
@@ -308,7 +311,7 @@ Automated checks (`node automation/run.mjs` approach, M12; Safari closed first; 
 Person checklist:
 
 - P1. Safari > Settings > Advanced: "Show features for web developers". Developer tab: "Allow unsigned extensions".
-  Then "Add Temporary Extension…", select `<repository>`. No error in Settings > Extensions.
+  Then "Add Temporary Extension…", select the folder `extension/` of the repository. No error in Settings > Extensions.
 - P2. Settings > General: select the extension for new tabs. (After the first time it is kept, M9.)
 - P3. Press Cmd+T: the banner of WP3 criterion (i) shows. Do WP1 criterion (k), first part. Open `https://example.com`, click the toolbar button, select "Always Allow on Every Website" (not a single website).
   Do WP1 criterion (k), second part. Press Cmd+T: the banner is gone. Open two more websites: each has the sidebar with no question from Safari.
@@ -330,32 +333,213 @@ Screenshot (user decision, 2026-12-15: put aside). To start again, use this:
 
 ## 8. Packaging and public release (WP5)
 
-Plan only. WP5 starts after WP1 and WP3 pass; it changes nothing in sections 1 to 3. Target: macOS only (the sidebar and Cmd+T are desktop functions).
-Xcode is not on this Mac (checked 2026-12-15: `xcode-select -p` gives the Command Line Tools, and `xcrun` finds no packager). Facts read 2026-12-15:
+WP5 has two parts. WP5a ("local package", 8.2) is specified for a coding session: a local Xcode project and a local macOS build with no certificate, which the user turns on in Safari. WP5b (the release, 8.3 to 8.5) starts after the user enrolls in the Apple Developer Program; it stays "plan only". Target: macOS only.
+
+Measured on this Mac, 2026-12-16:
+- Xcode 27.3 (27C47) is at `/Applications/Xcode.app` (`xcodebuild -version`, `xcode-select -p`).
+- The Xcode licence is not agreed: `xcrun --find safari-web-extension-packager` gives only the licence message. Thus no packager and no build ran for this revision. In 8.2, each statement about what the packager makes or what `xcodebuild` accepts is "not verified" if it has no K number; 8.2.3 gives the commands that verify them.
+- `security find-identity -v -p codesigning`: 0 valid identities.
+- `node --test test/`: 24 pass. `SAFARIDRIVER=/usr/bin/false node automation/run.mjs` starts no browser, makes its copy of the extension and prints `"version": "0.1.0"`.
+- `icons/icon.png` is 128 x 128 px. The repository has no `.gitignore`.
+- Code that has the path of the extension files: `test/background.test.mjs` line 10 and `automation/run.mjs` line 18. No other.
+
+Facts read in documentation (K1 to K9 on 2026-12-15; K1 and K4 read again and K10 added on 2026-12-16):
 
 | # | Fact | Source |
 |---|------|--------|
-| K1 | The command-line packager is `xcrun safari-web-extension-packager <folder>` (old name: `safari-web-extension-converter`). It makes an Xcode project with a macOS app that contains the extension. By default the project points to the original files; `--copy-resources` copies them. Options: `--macos-only`, `--app-name`, `--bundle-identifier`. | https://developer.apple.com/documentation/safariservices/packaging-a-web-extension-for-safari |
+| K1 | The command-line packager is `xcrun safari-web-extension-packager <folder>` (old name: `safari-web-extension-converter`). It makes an Xcode project with a macOS app that installs the extension in Safari. By default the project has a reference to the files in the given folder, so a change of an original file changes the packaged extension "and vice versa"; `--copy-resources` copies them. All options on the page: `--project-location`, `--rebuild-project`, `--app-name`, `--bundle-identifier` (for the app), `--swift`, `--objc`, `--ios-only`, `--macos-only`, `--copy-resources`, `--no-open` (do not open the project), `--no-prompt` (no confirmation question), `--force` (overwrite the output folder), `--help`. If it needs more data, it asks interactively. It reports the manifest keys that this Safari does not support. NOT on the page: the folder layout, the target names, the identifier of the extension, and what it does with files in the folder that are not extension files. | https://developer.apple.com/documentation/safariservices/packaging-a-web-extension-for-safari |
 | K2 | App Store Connect has the same packager as a web tool: upload the files from a browser, with no Mac and no Xcode. It needs the Apple Developer Program. The result goes to TestFlight and the App Store. Packaging time comes from the 25 Xcode Cloud hours per month of the membership. | https://developer.apple.com/documentation/safariservices/packaging-and-distributing-safari-web-extensions-with-app-store-connect; https://developer.apple.com/videos/play/wwdc2026/216/ |
 | K3 | To distribute, you must be in the Apple Developer Program: 99 USD per year. An individual needs two-factor authentication and the legal name, which is shown as the seller name. | https://developer.apple.com/documentation/safariservices/distributing-your-safari-web-extension; https://developer.apple.com/programs/enroll/ |
-| K4, K5 | A build from a person who is not in the program is not signed with a development certificate. Safari ignores it until "Allow unsigned extensions" is on, and that setting resets at each Safari quit. K5: free account ("Personal Team" in Xcode): provisioning profiles expire 7 days after issue (written for installs on a device). | https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension; https://developer.apple.com/support/compare-memberships/ |
+| K4, K5 | "If you're not part of the Apple Developer Program, or if you haven't yet configured a developer identity for your existing Xcode project, your Safari web extension won't be signed with a development certificate." Safari ignores an unsigned extension until "Allow unsigned extensions" is on (Settings > Developer; Safari can show an authentication prompt), and that setting resets at each Safari quit. The page does not name "Sign to Run Locally" or a Personal Team. K5: an Apple Account with no membership is a "Personal Team" in Xcode: at most 10 App IDs, which expire after 7 days; provisioning profiles expire 7 days after issue. The page says nothing about Mac apps or Safari extensions. | https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension; https://developer.apple.com/support/compare-memberships/ |
 | K6, K7 | Release outside the Mac App Store: sign with Developer ID and notarize; also program only. TestFlight: a build can be tested for 90 days, with up to 100 internal testers. K7: App Review typically completes 50% of submissions in less than 24 hours and 90% in less than 48 hours. | K3 source 1; https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/; https://developer.apple.com/distribute/app-review/ |
 | K8, K9 | Review rules that apply here: 4.4 (the containing app should have some function, such as help and settings; the marketing text must name the extension; no advertising or purchases in the extension); 4.4.2 (must run on the current Safari; no interference with Safari UI; no access to more websites than strictly necessary); 4.1(c) and 5.2.1 (no icon, brand, product name or trademark of another developer; no copycat name or metadata); 5.1.1(i) (a privacy policy link in App Store Connect and in the app, for all apps). K9, privacy label: "collect" means to transmit data off the device so that the developer or its partners can access it for longer than the request needs. | https://developer.apple.com/app-store/review/guidelines/; https://developer.apple.com/app-store/app-privacy-details/ |
+| K10 | The containing app must run at least one time to install the extension in Safari. If the extension is not in Safari Settings: allow unsigned extensions; make sure that the app target and the extension target have the same deployment target and that it is not later than the macOS of this Mac; `pluginkit -mAvvv -p com.apple.Safari.web-extension` lists the installed extensions. | https://developer.apple.com/documentation/safariservices/troubleshooting-your-safari-web-extension |
 
 ### 8.1 Ways to a permanent install and a public release
 
 | Option | Needs | Pros | Cons |
 |--------|-------|------|------|
-| A. Xcode project from the K1 packager | Full Xcode (free). For a release: the program (99 USD per year), then Archive and upload to App Store Connect, or Developer ID plus notarization. | The user's decision. Local builds on this Mac. Full control of the containing app (help page, privacy link, K8). Both release channels. | Xcode install. Without the program the build is unsigned (K4): "Allow unsigned extensions" stays a daily action. |
+| A. Xcode project from the K1 packager | Full Xcode (free). For a release: the program (99 USD per year), then Archive and upload to App Store Connect, or Developer ID plus notarization. | Local builds on this Mac. Full control of the containing app (help page, privacy link, K8). Both release channels. | Without the program the build has no certificate (K4): "Allow unsigned extensions" stays an action at each Safari start. |
 | B. App Store Connect web packager (K2) | The program from day one. No Xcode. | Smallest tool chain. A TestFlight build is signed, so it is a permanent install with no daily action (a new build each 90 days). | The containing app is generated, so the help and privacy link of K8 cannot be added (not confirmed). Forum reports say the upload section is missing for some accounts (not confirmed): https://developer.apple.com/forums/thread/845253. Each test build is an upload. |
 | C. Stay temporary until the release work starts | Nothing. | Zero cost and zero work now. Proven (M9): two actions for each Safari start, nothing lost. | Not permanent. |
 
-Recommendation: C for development (already decided in Q1), then A for WP5. Use B only if Xcode cannot be installed. The program is necessary for each public way, and it is also the only documented way to remove the daily "Allow unsigned extensions" action.
+Decided by the user (2026-12-15, 2026-12-16): A, with no enrollment now. C stays the way for development (the temporary install shows an edit with no build). The program is necessary for each public way, and it is the only documented way to remove the "Allow unsigned extensions" action.
 
-### 8.2 Local Xcode build with a free Apple ID
+### 8.2 WP5a: local package
 
-By K4, Safari still needs "Allow unsigned extensions" at each start, because the build is not signed with a program certificate. The gain over the temporary install is small: the folder is not added again and the 24-hour removal (F14) does not apply.
-Validity: K5 gives 7 days for device profiles; if this limit applies to a Mac app that runs locally is not stated. V5 (first WP5 step, about 10 minutes after Xcode is installed): build with "Sign to Run Locally" and with the Personal Team, quit Safari, and record for each if the setting is necessary and if the extension is still there after 8 days.
+Result: the folder `xcode/` with an Xcode project for the app "Tab Sidebar", and a build `Tab Sidebar.app` that the user opens one time and turns on in Safari. No account, no certificate, no upload.
+Honest size of the gain (K4): Safari still needs "Allow unsigned extensions" at each start. What is expected to go away: the "Add Temporary Extension" action and the 24-hour removal (F14). V5 in 8.2.6 measures this. The larger value is that the release step (8.2.8) becomes small.
+Out of WP5a: all that needs the program, the changes of 8.4, the first-run wait (8.4, open, no fix), each change of extension code or of `manifest.json`.
+
+#### 8.2.1 Decisions (the user approves each one; "R" = recommendation)
+
+**E1. Repository layout.** Needs: (n1) one source of truth for the extension files; (n2) "Add Temporary Extension" still works; (n3) `node --test test/` and `automation/run.mjs` still work; (n4) the app contains only extension files.
+
+| Option | Pros | Cons |
+|--------|------|------|
+| A. The files stay at the root; the packager gets the root (references) | No file moves. No change in `test/`, `automation/` and P1. n1, n2, n3 hold. | n4 does not hold by itself: what the packager does with `docs/`, `test/`, `automation/`, `spike/`, `xcode/` and `.git` is not documented (K1). The probable result is that they go into the app, and the coding session must remove them from `project.pbxproj` by hand; a later `--rebuild-project` adds them again. The project is inside the folder that it packages. |
+| B. One `git mv` of the 11 files and `icons/` into `extension/`; the packager gets `extension/` (references) | n1 to n4 hold by construction: the folder has only extension files. Two one-line path changes (8.2.4, steps 2 and 3). | Each extension file gets a new path (`git log --follow` still shows its history). The user selects `extension/` for the temporary install. Section 2 and P1 of this plan have the old path (see Q7). |
+| C. `--copy-resources` | No file moves. The project has no reference to files outside itself. | Two copies, so n1 does not hold without a copy step that must be written and run before each build. A copy from the root has the same n4 problem as A, so a clean copy and a second file list are necessary. |
+
+R: B. It is the only option where n4 needs no hand-kept list, and its cost is one move and two lines. The cheapest is A, but its cost comes back at each rebuild of the project.
+
+**E2. Where the Xcode project is, and `.gitignore`.**
+
+| Option | Pros | Cons |
+|--------|------|------|
+| A. `xcode/` in the repository, committed (`--project-location xcode`) | The settings and each later change of the containing app (help window, privacy link, team) are kept and reviewed. A build needs one command. | About 15 generated files in git; `project.pbxproj` gives noisy diffs. They must be free of personal data (E3, criterion C7). |
+| B. Not in git: make the project again before each build, in an ignored folder | Cheapest in the repository: no generated file, no personal data risk. | Each setting must be given again at each run, and a change of the containing app cannot be kept. This does not prepare the release, which is the purpose of WP5a. |
+| C. At the root (`--project-location .`) | One folder level less. | A generated folder with a space in its name at the root. With E1 option A the project is inside its own source folder. |
+
+R: A. New file `.gitignore` with three lines: `build/` (build products, 8.2.3), `xcuserdata/` (Xcode data of one user), `.DS_Store`. `xcshareddata/`, if the packager makes it, is committed.
+
+**E3. Signing now (no program membership).**
+
+| Option | What Safari needs | Personal data in project files | Not verified |
+|--------|-------------------|--------------------------------|--------------|
+| A. "Sign to Run Locally" (ad hoc: `CODE_SIGN_IDENTITY = "-"`, no team) | By K4: "Allow unsigned extensions" at each Safari start. | None. No account. | V5a: that Safari lists an ad hoc build when the setting is on, and what a Safari quit changes. That the packager already sets this identity. |
+| B. Personal Team (the user signs in to Xcode with an Apple Account) | Not known. The K4 sentence can be read so that a configured identity gives a development certificate, and Safari then needs no setting. No Apple page says this for a Personal Team. | `DEVELOPMENT_TEAM = <team id>` (10 characters, linked to the Apple Account) in `project.pbxproj`, two times. The name or e-mail address is in the certificate and in the built app, not in the repository. | V5b: the same observations, and if the build still works after 8 days (K5: 7-day limits, written for devices). Only the user can sign in. |
+| C. No signature (`CODE_SIGNING_ALLOWED=NO`) | Probably not loaded at all: without a signature the extension has no sandbox entitlement (general macOS knowledge; no Apple page read). | None. | All of it. |
+
+R: A, and it is the only state that is committed. B is a measurement only (Q8): if the user wants it, the `DEVELOPMENT_TEAM` change is not committed. C is the cheapest command and is not recommended. The release step sets the real team (8.2.8).
+
+**E4. Bundle identifier.** Pattern: app `<PREFIX>.tab-sidebar`, extension `<PREFIX>.tab-sidebar.Extension`. Example with a placeholder: `com.example.tab-sidebar` and `com.example.tab-sidebar.Extension`.
+Rule: the identifier of the extension must start with the identifier of the app and a `.`; if not, the Xcode build fails (general Xcode knowledge; K1 does not state it; criterion C5 checks it). `--bundle-identifier` sets the app identifier; the packager makes the extension identifier (the suffix `.Extension` is from older Xcode versions, not verified for 27.3).
+`<PREFIX>` is the reversed name of a domain that the user controls. It is public, it can contain a name, and it is permanent when the app record is made (8.5 step 3). Thus the user must select it.
+
+| Option | Pros | Cons |
+|--------|------|------|
+| A. The user selects the final prefix now | No later change. The local build and the store build are one extension for Safari, so favorites, pinned entries, the grant and the new-tab selection are probably kept at the release (not verified). | A decision now. The prefix goes into committed files. |
+| B. Placeholder `com.example` now, the final prefix at the release | No decision now. No personal data. | A later change in each place that has the identifier (find them with `grep -rn "tab-sidebar" xcode`). Safari then sees a new extension: the local data and settings are probably lost one time (not verified). `com.example` cannot go to the store. |
+| C. No option; the packager selects or asks | Cheapest. | The value is not known, and with `--no-prompt` it can be a template value. Same cons as B. |
+
+R: A. If the user has no domain now: B, with the one-time loss accepted.
+
+**E5. The containing app.** Rule 4.4 (K8) is a review rule, and WP5a has no review: its severity now is zero.
+
+| Option | Pros | Cons |
+|--------|------|------|
+| A. The generated app with no change | Cheapest. In older Xcode versions its window has the icon, one sentence that says to turn the extension on in Safari Settings, and one button that opens that settings pane (not verified for 27.3; K1 does not describe it). | Not sufficient for 4.4. No text about "Allow unsigned extensions", the all-websites grant or the new-tab selection. |
+| B. Add these three steps as text to the generated window now | The user sees the steps in the app. | One more changed file. The text is for one person who has the steps in 8.2.6. The release step writes this window again with the privacy link (8.3), and "Allow unsigned extensions" is not correct for a signed build. |
+| C. The full help window of 8.3 now | Done one time. | Needs a privacy policy URL that does not exist. Not testable against a review now. |
+
+R: A. The only edits of generated files in WP5a are for personal data (step 7). The help text, the privacy link, the app category and the copyright text wait for the release.
+
+**E6. Icons.** The build needs an `AppIcon` set in the asset catalogue of the app. What the packager makes from one 128 px PNG is not verified. Expected (general Xcode knowledge): missing sizes give warnings and not an error in a local build; an upload needs the full set (8.4).
+
+| Option | Pros | Cons |
+|--------|------|------|
+| A. No icon work; accept and record the icon warnings | Cheapest. No file that the icon design (8.4) replaces. | The app can show a generic or blurred icon. The build can have warnings. |
+| B. Make the 10 PNG files of the macOS `AppIcon` set from the placeholder with `sips` (16, 32, 128, 256, 512 px, each also at 2x) | No icon warning. No dependency (`sips` is in macOS). | 10 enlarged, blurred files that 8.4 replaces. |
+| C. The real icon design now | Done one time. | A design decision that is not made; out of WP5a. |
+
+R: A. Change to B only for a size that makes the build fail (not expected), and report it.
+
+#### 8.2.2 Preconditions
+
+- The user did U1 of 8.2.6 (licence, first start of Xcode). Check: `xcrun --find safari-web-extension-packager` prints a path.
+- The user answered E1 to E6 and gave `<PREFIX>`. The steps below are written for the recommendations (B, A, A, A, A, A).
+- The temporary install of version 1 passed its tests (it did: 24 unit tests; the user's Safari).
+
+#### 8.2.3 Commands
+
+Run all from the repository root. The packager options are those of K1 (read on the Apple page). No command is verified on Xcode 27.3. Verify first: `xcrun safari-web-extension-packager --help` and `xcodebuild -help` must show each option that is used below. If one is missing or has a different meaning: stop and report; do not guess a replacement.
+
+```bash
+xcrun safari-web-extension-packager extension --project-location xcode --app-name "Tab Sidebar" --bundle-identifier <PREFIX>.tab-sidebar --macos-only --swift --no-open --no-prompt
+```
+
+```bash
+find xcode -name "*.xcodeproj"
+```
+
+Expected: `xcode/Tab Sidebar/Tab Sidebar.xcodeproj` (the level `Tab Sidebar/` is not verified). The commands below use this path as `$PROJECT`; the scheme name comes from the first one.
+
+```bash
+xcodebuild -list -project "$PROJECT"
+```
+
+```bash
+xcodebuild -project "$PROJECT" -scheme "Tab Sidebar" -configuration Debug -showBuildSettings | grep -E " (CODE_SIGN_IDENTITY|CODE_SIGN_STYLE|DEVELOPMENT_TEAM|PRODUCT_BUNDLE_IDENTIFIER|MACOSX_DEPLOYMENT_TARGET|BUILT_PRODUCTS_DIR|FULL_PRODUCT_NAME) ="
+```
+
+```bash
+xcodebuild -project "$PROJECT" -scheme "Tab Sidebar" -configuration Debug -derivedDataPath build build
+```
+
+The built app, expected: `APP="build/Build/Products/Debug/Tab Sidebar.app"` (= `BUILT_PRODUCTS_DIR`/`FULL_PRODUCT_NAME`). The extension, expected: `APPEX="$APP/Contents/PlugIns/Tab Sidebar Extension.appex"` (find it with `find "$APP" -name "*.appex"`); its files are in `$APPEX/Contents/Resources`.
+The signing identity is a project setting (step 8), not a command-line override, so that a build from the Xcode window and a build from the command line are equal.
+
+#### 8.2.4 Steps for the coding session
+
+Part 1, layout (E1 B, E2). Needs no Xcode. One approval, then stop and report.
+
+1. `mkdir extension`, then one `git mv manifest.json background.js shared.js shared.css content.js sidebar.html sidebar.js sidebar.css newtab.html newtab.js newtab.css icons extension/`. Moves: these 11 files and `icons/`. No content change.
+2. `test/background.test.mjs`, line 10: `"../background.js"` becomes `"../extension/background.js"`.
+3. `automation/run.mjs`, line 18: `new URL("..", import.meta.url)` becomes `new URL("../extension", import.meta.url)`. No other line (`EXTENSION_FILES` stays).
+4. New file `.gitignore`: the three lines of E2.
+5. Run C1, C2 and C8. Report. The packager must not run before the user saw this state (a commit is the user's decision): `git` then shows each later change of an extension file.
+
+Part 2, project (E2 to E6). Needs the preconditions of 8.2.2.
+
+6. Verify the options (8.2.3, first paragraph). Run the packager command. Keep its full output for the report: the warnings about manifest keys, and each question. If it asks a question in spite of `--no-prompt`, or opens Xcode in spite of `--no-open`: stop and report; do not answer. Creates: `xcode/**`.
+7. Read each generated text file (`find xcode -type f`). Run C7 and C9. Remove only: comment lines with a person name or a date of creation, and an organization name if it is a person name. Change an absolute path to a relative path. Report each edit. Changes: files in `xcode/**` only.
+8. Run the `-showBuildSettings` command. Necessary values for the app target and the extension target: `CODE_SIGN_IDENTITY` is `-`, `DEVELOPMENT_TEAM` is empty, `PRODUCT_BUNDLE_IDENTIFIER` follows E4, and the two `MACOSX_DEPLOYMENT_TARGET` values are equal and not later than 27.2 (K10). If a value is different: change that setting in `project.pbxproj` and report it. Do not change other settings. Changes: `xcode/**/project.pbxproj` at most.
+9. Run the build command. Keep the list of warnings for the report. Creates: `build/` (ignored).
+10. Run C3 to C9.
+11. Report to the main session: the packager output, the list of generated files, each edit of steps 7 and 8, the build warnings, the results C1 to C9, and each difference to K1 and to the "expected" statements of 8.2. The main session writes them into `docs/SPIKES.md` and corrects this plan.
+
+The coding session does not: open the app, start or quit Safari, change a Safari or system setting, sign in to an account, run `sudo`, change a file in `extension/` after step 1, or commit.
+
+#### 8.2.5 Acceptance criteria (each one is a command)
+
+- C1. `node --test test/`: 24 pass, 0 fail.
+- C2. `SAFARIDRIVER=/usr/bin/false node automation/run.mjs 2>/dev/null | grep '"version"'` prints `"version": "0.1.0"` (it takes about 10 s and starts no browser; the exit code 1 and the "fetch failed" error are expected). A wrong folder gives an `ENOENT` error and no such line.
+- C3. The build command ends with `** BUILD SUCCEEDED **`.
+- C4. `diff -r extension "$APPEX/Contents/Resources"` has no line with "Only in extension" and no line with "differ". Each line "Only in …/Resources" is a file that Xcode added; list them in the report. `ls -A "$APPEX/Contents/Resources" | grep -E "^(docs|test|automation|spike|xcode|build|\.git)"` prints nothing.
+- C5. `/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist"` prints `<PREFIX>.tab-sidebar`. The same command for `$APPEX/Contents/Info.plist` prints a value that starts with `<PREFIX>.tab-sidebar.`. `Print :NSExtension:NSExtensionPointIdentifier` for the extension prints `com.apple.Safari.web-extension`.
+- C6. `codesign --verify --deep --strict "$APP"` has exit code 0. `codesign -dv "$APP" 2>&1` has `Signature=adhoc` and `TeamIdentifier=not set`. `codesign -d --entitlements - "$APPEX" 2>/dev/null` has `com.apple.security.app-sandbox`.
+- C7. `grep -rnF -e "$HOME" -e "$USER" -e "$(id -F)" xcode extension .gitignore` prints nothing. The generated files have no name of another browser product (read them; this plan does not write such names, so there is no pattern here).
+- C8. `git status --short` shows only: the 12 renames into `extension/`, the two changed lines (`git diff HEAD -- test automation` shows one line each), `.gitignore`, and after part 2 `xcode/`. `git diff HEAD -M --summary` shows each rename with `(100%)`. No path with `build/` or `xcuserdata/`.
+- C9. `grep -nE 'path = "?/' "$PROJECT/project.pbxproj"` prints nothing (all references are relative).
+
+#### 8.2.6 Checklist for the person (only the user can do these)
+
+- U1. Agree to the Xcode licence: `sudo xcodebuild -license`. Open Xcode one time; if it offers to install components, let it. Check: `xcrun --find safari-web-extension-packager` prints a path. (If a build later says that first-launch tasks are necessary, Xcode shows the same offer again.)
+- U2. Answer E1 to E6 (Q7). Give `<PREFIX>` for E4.
+- U3. After part 2: in Safari, remove or turn off the temporary "Tab Sidebar" (two copies that are on give two sidebars). Then open `build/Build/Products/Debug/Tab Sidebar.app` one time (K10) and close it.
+- U4. Safari > Settings > Developer: "Allow unsigned extensions" (Safari can ask for the password). Settings > Extensions: select "Tab Sidebar". Settings > General: select it for new tabs. Open a website, click the toolbar button, select "Always Allow on Every Website". Then do P4 to P7 of section 6 one time.
+- U5. V5a, write down yes or no for each: (a) "Tab Sidebar" is in Settings > Extensions after U3 and U4. (b) After a Safari quit and start, before the setting is on: is it in the list? (c) After the setting is on again: is it on with no more action, and are the favorites, the pinned entries, the grant and the new-tab selection kept? (d) Was it necessary to open the app again? (e) After 24 hours with Safari open: is it still there (F14)? (f) Are the favorites and pinned entries of the temporary install in the packaged build? (Expected: no; the two are different extensions for Safari.)
+- U6. Optional, V5b (Q8): in Xcode, sign in with the Apple Account, select the Personal Team for both targets, build, and do U5 (b) to (d) again; then one time more after 8 days. Tell the main session before a commit: the team id must not be committed.
+- U7. For development: the temporary install now uses the folder `extension/`. The packaged build shows an edit only after a new build (step 9). Have only one of the two on at a time.
+
+#### 8.2.7 Risks and unknowns of WP5a
+
+| # | Risk or unknown | Severity | Mitigation |
+|---|-----------------|----------|------------|
+| W1 | The packager changes a file in `extension/` (K1: "and vice versa" is about later edits in Xcode; a change at packaging time is not documented). | Medium if it occurs. | Part 1 is reviewed first; C8 after part 2 shows each change. No fix by the coding session: report. |
+| W2 | The packager opens Xcode or asks a question in spite of the options. | Low. | Step 6: stop and report. |
+| W3 | The packager warns about manifest keys (K1). Our keys are all used in Safari 27.2 (sections 0 and 1.4), so no warning is expected. | Low. | Record it. No manifest change in WP5a. |
+| W4 | Generated files have the user's full name (file header comments), the home path or an organization name. These files later become public. | Medium (privacy), one time. | Step 7 and C7. |
+| W5 | The project has references by absolute path, so it works only in this folder. | Low. | C9; step 7 makes them relative. |
+| W6 | The folder level, the target names, the scheme name and the extension identifier are different from the "expected" values. | Low. | The `find`, `-list` and `-showBuildSettings` commands give the real values; report them. |
+| W7 | The references are for each file, not for the folder: a file that is added to `extension/` later is not in the app (not verified). | Medium later (a silent missing file). | C4 at each build; add the file to the project. |
+| W8 | Safari does not list the ad hoc build also with "Allow unsigned extensions" on, or lists it only until the next quit. | Medium: WP5a then has no use for daily work, only for the release. | V5a measures it. The temporary install stays as it is. V5b is the next measurement. |
+| W9 | The packaged build is a new extension for Safari: the data of the temporary install is not there, and the grant and the new-tab selection are necessary again (not verified; U5 (f)). | Low, one time. | Accepted. No export function is planned. |
+| W10 | The temporary install and the packaged build are on at the same time: two sidebars, two new-tab pages. | Low. | U3, U7. |
+| W11 | `xcodebuild` stops because the first start of Xcode is not done, or a build tool asks for a licence again after an Xcode update. | Low. | U1. The coding session does not run `sudo`. |
+| W12 | Xcode changes `project.pbxproj` when the user opens the project (settings update, team). | Low. | `git diff` before each commit; `xcuserdata/` is ignored. |
+| W13 | The deployment target of the generated project is old and gives warnings, or the two targets are different (K10). | Low. | Step 8 makes them equal. The final value is a release decision. |
+
+#### 8.2.8 What stays for the release step (WP5b, after enrollment)
+
+No detail here; the content is in 8.3 to 8.5.
+1. The user: enrollment and the App Store Connect steps (8.5, steps 1, 3 and 4).
+2. The team and the certificate in the project: two settings for each target (`DEVELOPMENT_TEAM`, the signing identity). Decide then if the team id is in the public repository.
+3. The changes of 8.4: icons (also the `AppIcon` set of E6), version and build number, the "Decide before the release" rows.
+4. The containing app: help window and privacy link (8.3 last item; E5), app category, copyright text, deployment target.
+5. Review material (8.3) and the privacy policy page.
+6. Archive, upload, TestFlight, review (8.5). Not verified today: the archive and upload commands of Xcode 27.3.
 
 ### 8.3 What the review needs for this extension
 
@@ -371,29 +555,31 @@ Validity: K5 gives 7 days for device profiles; if this limit applies to a Mac ap
 | Change | Need |
 |--------|------|
 | Icons in an own design: extension PNG of 48, 64, 96, 128, 256 and 512 px, toolbar PNG of 16, 19, 32 and 38 px, and the app icon set of the containing app | Must (https://developer.apple.com/documentation/safariservices/creating-a-safari-web-extension). The single `icons/icon.png` is not sufficient. |
-| Final name, `description`, bundle identifier; no name of another browser product in a file of the repository (decided 2026-12-16) | Must (K8). The DOM id in `content.js` was renamed to `tab-sidebar-hot-zone` on 2026-12-15. |
-| Ship only the extension files: not `spike/`, `automation/`, `docs/`, `.git` | Must. The K1 packager points to the given folder, so WP5 moves the extension files to a subfolder (one `git mv`, one path in `automation/run.mjs`) or uses `--copy-resources` from a clean copy. |
+| Final name, `description`; no name of another browser product in a file of the repository (decided 2026-12-16) | Must (K8). The DOM id in `content.js` was renamed to `tab-sidebar-hot-zone` on 2026-12-15. The bundle identifier is E4 of WP5a. |
+| Ship only the extension files: not `spike/`, `automation/`, `docs/`, `.git` | Must. Done by WP5a (E1, criterion C4). |
 | Help window, privacy policy page and link, review notes | Must (K8). |
+| If the repository becomes public: no home path in the documents (now in P1 of section 6 and in `docs/SPIKES.md`) | Must then (privacy). Not a code change. |
 | Icons: the background loads each icon one time and stores it (security review, option D) | Decide before the release. With same-host icons (now), a site still gets a request each time its row shows. |
 | Stricter manifest: an explicit `content_security_policy`, and only `sidebar.html` as a web-accessible resource | Optional hardening, after a test in Safari. |
 | First run before the all-websites grant: `state.get` can wait 2 minutes, so the sidebar, the command bar and the grant banner stay empty (SPIKES.md, "State before a grant" and "Source check after the run") | Decide before the release; open, no fix approved. Measure first (one `tabs.query` at a time), then select: banner before the tab data, or one shared `tabs.query` in the background. Does not occur after the grant. |
-| `version`: `1.0.0`, three numbers, higher for each release | Must for the store (build-number rules: not verified today). |
+| `version`: `1.0.0`, three numbers, higher for each release; the same version in the Xcode project | Must for the store (build-number rules: not verified today). |
 | `default_locale` with `_locales`; the Google search URL as a setting | Not necessary for the review. Add the locales with a second language. Safari gives no API for the default engine (F8), so a setting is a user feature for later. |
 
-### 8.5 Steps and order
+### 8.5 Steps and order of the release (WP5b)
 
 Only the user (start the long ones first):
-1. Enroll in the Apple Developer Program (K3). Apple gives no time; reports go from 2 days to weeks (not confirmed). Start it when WP1 and WP3 pass, or now if the daily action is a problem. Cost starts at the purchase.
-2. In parallel: install Xcode from the Mac App Store and sign in with the Apple Account (download time not verified).
-3. After 1: accept the agreements in App Store Connect; make the app record (name, bundle identifier, SKU); put the privacy policy at a public URL.
+1. Enroll in the Apple Developer Program (K3). Apple gives no time; reports go from 2 days to weeks (not confirmed). Cost starts at the purchase. Not now (decided 2026-12-16).
+2. Done 2026-12-16: Xcode is installed. Then: sign in to Xcode with the Apple Account of the program.
+3. After 1: accept the agreements in App Store Connect; make the app record (name, bundle identifier of E4, SKU); put the privacy policy at a public URL.
 4. Last: screenshots, description, privacy label, review notes, Submit. Review time: K7.
 
-A coding session (after step 2): run the K1 packager, V5, the changes of 8.4, the help window, the policy text as a draft, `xcodebuild` and the archive. It cannot sign in, pay, accept agreements or submit.
+A coding session (after step 1, and after WP5a): the items 2 to 4 and 6 of 8.2.8, and the policy text as a draft. It cannot sign in, pay, accept agreements or submit.
 
-### 8.6 What does not change now
+### 8.6 What does not change in WP5a
 
-Sections 1 to 3, the manifest keys, the file layout in the repository root and the temporary install stay as they are for WP1 and WP3. No localization, no settings page.
-One decision is cheaper now than later: new code and UI text must not contain the name of another browser product (name, ids, comments, documents). The name is "Tab Sidebar" (decided 2026-12-16; the store confirms it only when the app record is made). The bundle identifier can wait until step 3.
+The design of sections 1 to 3, all manifest keys and all extension code stay as they are. The temporary install stays the way for development. No localization, no settings page.
+One thing changes if the user approves E1 option B: the extension files are in `extension/`, not in the repository root.
+The name rule stays: no file of the repository has the name of another browser product (name, ids, comments, documents). The name is "Tab Sidebar" (decided 2026-12-16; the store confirms it only when the app record is made).
 
 ## Open questions for the user
 
@@ -401,3 +587,6 @@ One decision is cheaper now than later: new code and UI text must not contain th
 - Q2. Resolved by S2b: the override page redirects to a tab that has focus (D7). No user action.
 - Q3. Answered: Google. Q4. Answered: default `push`.
 - Q5. Answered 2026-12-15: the extension must work on every website. You give the "Always Allow on Every Website" grant one time in step P3; in the spike rounds you gave single-site grants. The screenshot copy test is in section 7.
+- Q6. Answered 2026-12-15 and 2026-12-16: way A of 8.1 (an Xcode project); no enrollment in the Apple Developer Program now, so WP5a is a local build with no certificate, and the release (WP5b) is later; the name is "Tab Sidebar" and no file has the name of another browser product; macOS only; the first-run wait before the grant (8.4) stays open with no fix.
+- Q7. Answered 2026-12-16: the user approved the six recommendations for E1 to E6 of 8.2.1. The value of `<PREFIX>` for E4 is still open; part 2 of WP5a needs it. The recommendations were: E1 B (move the extension files to `extension/`), E2 A (project in `xcode/`, committed), E3 A ("Sign to Run Locally"), E4 A (you give the final bundle identifier prefix now), E5 A (generated app, no change), E6 A (no icon work now). Only E4 needs a value from you. If you approve E1 B, these parts of this plan become out of date and the main session corrects them in the next revision: the file tree of section 2, the WP5 row of section 3, the folder in P1 and the text of R1 in section 6, and the "Work state" line at the top (it is already out of date: WP1 and WP3 are built).
+- Q8. Open: do you want the Personal Team measurement V5b (8.2.6, U6)? It needs a sign-in to Xcode with your Apple Account. Recommendation: only if V5a shows that the local build is not usable for daily work.
