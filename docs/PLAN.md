@@ -2,7 +2,7 @@
 
 Status: revision 4, 2026-12-16. Revision 3 (2026-12-15) was after the spikes (`docs/SPIKES.md`) and two user decisions (screenshot later; all websites). Revision 4 changes only section 8 and the open questions: the packaging decisions of the user (Q6) and the work package WP5a, "local package" (8.2). Target: Safari 27.2 on macOS 27, loaded with "Add Temporary Extension"; after WP5a also as a local Xcode build.
 Scope of version 1: (1) in-page sidebar with Favorites, Pinned and open tabs, (2) new-tab command bar. The screenshot is out of version 1 (section 7).
-Work state (2026-12-16): WP0 (spikes) done. WP1, WP2 and WP3 built, reviewed and checked in Safari (`docs/SPIKES.md`, acceptance run 1 and the manual results). WP5a part 1 (layout) done: the extension files are in `extension/`. WP5a part 2 waits for the Xcode licence and the bundle identifier prefix.
+Work state (2026-12-16): WP0 (spikes) done. WP1, WP2 and WP3 built, reviewed and checked in Safari (`docs/SPIKES.md`, acceptance run 1 and the manual results). WP5a part 1 (layout) done: the extension files are in `extension/`. WP5a part 2 (project in `xcode/`, local build) done: C1 to C9 pass (`docs/SPIKES.md`, "WP5a results"). Open: the person steps U3 to U5 of 8.2.6 (V5a).
 
 ## 0. Safari facts
 
@@ -371,13 +371,23 @@ Result: the folder `xcode/` with an Xcode project for the app "Tab Sidebar", and
 Honest size of the gain (K4): Safari still needs "Allow unsigned extensions" at each start. What is expected to go away: the "Add Temporary Extension" action and the 24-hour removal (F14). V5 in 8.2.6 measures this. The larger value is that the release step (8.2.8) becomes small.
 Out of WP5a: all that needs the program, the changes of 8.4, the first-run wait (8.4, open, no fix), each change of extension code or of `manifest.json`.
 
+Measured 2026-12-16 with Xcode 27.3 (`docs/SPIKES.md`, "WP5a results"). Where this section says "expected" or "not verified" for the packager or the build, the measured values apply:
+- The project file is `project.xcproj` (a JSON-like text file). Xcode 27.3 does not make a `project.pbxproj`.
+- The packager prints the given app identifier but writes `com.example.Tab-Sidebar`; the extension target gets the deployment target 12.0; three Swift files get a comment line with the full name of the user. Step 7 and step 8 correct these. A new packager run or `--rebuild-project` brings them back.
+- The packager makes all 10 `AppIcon` sizes from the 128 px icon (E6: no warning, option B is not necessary). The ad hoc identity is the default (E3 A needs no change).
+- W7 is confirmed: one reference for each root file of `extension/` and one for the folder `icons`. Add a new root file to the project by hand.
+- K10 is different: the build alone registers the extension (`pluginkit` lists it from `build/`). If Safari then lists it with no start of the app is not measured (U5).
+- The app and the extension have the version 1.0 (build 1); the manifest has 0.1.0. The release step sets them (8.4).
+- `-showBuildSettings` with `-scheme` shows only the app target; use `-target "Tab Sidebar Extension"` for the extension.
+- Before the packager ran, `sudo xcodebuild -runFirstLaunch` was necessary after the licence (W11 occurred).
+
 #### 8.2.1 Decisions (the user approves each one; "R" = recommendation)
 
 **E1. Repository layout.** Needs: (n1) one source of truth for the extension files; (n2) "Add Temporary Extension" still works; (n3) `node --test test/` and `automation/run.mjs` still work; (n4) the app contains only extension files.
 
 | Option | Pros | Cons |
 |--------|------|------|
-| A. The files stay at the root; the packager gets the root (references) | No file moves. No change in `test/`, `automation/` and P1. n1, n2, n3 hold. | n4 does not hold by itself: what the packager does with `docs/`, `test/`, `automation/`, `spike/`, `xcode/` and `.git` is not documented (K1). The probable result is that they go into the app, and the coding session must remove them from `project.pbxproj` by hand; a later `--rebuild-project` adds them again. The project is inside the folder that it packages. |
+| A. The files stay at the root; the packager gets the root (references) | No file moves. No change in `test/`, `automation/` and P1. n1, n2, n3 hold. | n4 does not hold by itself: what the packager does with `docs/`, `test/`, `automation/`, `spike/`, `xcode/` and `.git` is not documented (K1). The probable result is that they go into the app, and the coding session must remove them from `project.xcproj` by hand; a later `--rebuild-project` adds them again. The project is inside the folder that it packages. |
 | B. One `git mv` of the 11 files and `icons/` into `extension/`; the packager gets `extension/` (references) | n1 to n4 hold by construction: the folder has only extension files. Two one-line path changes (8.2.4, steps 2 and 3). | Each extension file gets a new path (`git log --follow` still shows its history). The user selects `extension/` for the temporary install. Section 2 and P1 of this plan have the old path (see Q7). |
 | C. `--copy-resources` | No file moves. The project has no reference to files outside itself. | Two copies, so n1 does not hold without a copy step that must be written and run before each build. A copy from the root has the same n4 problem as A, so a clean copy and a second file list are necessary. |
 
@@ -387,7 +397,7 @@ R: B. It is the only option where n4 needs no hand-kept list, and its cost is on
 
 | Option | Pros | Cons |
 |--------|------|------|
-| A. `xcode/` in the repository, committed (`--project-location xcode`) | The settings and each later change of the containing app (help window, privacy link, team) are kept and reviewed. A build needs one command. | About 15 generated files in git; `project.pbxproj` gives noisy diffs. They must be free of personal data (E3, criterion C7). |
+| A. `xcode/` in the repository, committed (`--project-location xcode`) | The settings and each later change of the containing app (help window, privacy link, team) are kept and reviewed. A build needs one command. | About 15 generated files in git; `project.xcproj` gives noisy diffs. They must be free of personal data (E3, criterion C7). |
 | B. Not in git: make the project again before each build, in an ignored folder | Cheapest in the repository: no generated file, no personal data risk. | Each setting must be given again at each run, and a change of the containing app cannot be kept. This does not prepare the release, which is the purpose of WP5a. |
 | C. At the root (`--project-location .`) | One folder level less. | A generated folder with a space in its name at the root. With E1 option A the project is inside its own source folder. |
 
@@ -398,7 +408,7 @@ R: A. New file `.gitignore` with three lines: `build/` (build products, 8.2.3), 
 | Option | What Safari needs | Personal data in project files | Not verified |
 |--------|-------------------|--------------------------------|--------------|
 | A. "Sign to Run Locally" (ad hoc: `CODE_SIGN_IDENTITY = "-"`, no team) | By K4: "Allow unsigned extensions" at each Safari start. | None. No account. | V5a: that Safari lists an ad hoc build when the setting is on, and what a Safari quit changes. That the packager already sets this identity. |
-| B. Personal Team (the user signs in to Xcode with an Apple Account) | Not known. The K4 sentence can be read so that a configured identity gives a development certificate, and Safari then needs no setting. No Apple page says this for a Personal Team. | `DEVELOPMENT_TEAM = <team id>` (10 characters, linked to the Apple Account) in `project.pbxproj`, two times. The name or e-mail address is in the certificate and in the built app, not in the repository. | V5b: the same observations, and if the build still works after 8 days (K5: 7-day limits, written for devices). Only the user can sign in. |
+| B. Personal Team (the user signs in to Xcode with an Apple Account) | Not known. The K4 sentence can be read so that a configured identity gives a development certificate, and Safari then needs no setting. No Apple page says this for a Personal Team. | `DEVELOPMENT_TEAM = <team id>` (10 characters, linked to the Apple Account) in `project.xcproj`, two times. The name or e-mail address is in the certificate and in the built app, not in the repository. | V5b: the same observations, and if the build still works after 8 days (K5: 7-day limits, written for devices). Only the user can sign in. |
 | C. No signature (`CODE_SIGNING_ALLOWED=NO`) | Probably not loaded at all: without a signature the extension has no sandbox entitlement (general macOS knowledge; no Apple page read). | None. | All of it. |
 
 R: A, and it is the only state that is committed. B is a measurement only (Q8): if the user wants it, the `DEVELOPMENT_TEAM` change is not committed. C is the cheapest command and is not recommended. The release step sets the real team (8.2.8).
@@ -484,7 +494,7 @@ Part 2, project (E2 to E6). Needs the preconditions of 8.2.2.
 
 6. Verify the options (8.2.3, first paragraph). Run the packager command. Keep its full output for the report: the warnings about manifest keys, and each question. If it asks a question in spite of `--no-prompt`, or opens Xcode in spite of `--no-open`: stop and report; do not answer. Creates: `xcode/**`.
 7. Read each generated text file (`find xcode -type f`). Run C7 and C9. Remove only: comment lines with a person name or a date of creation, and an organization name if it is a person name. Change an absolute path to a relative path. Report each edit. Changes: files in `xcode/**` only.
-8. Run the `-showBuildSettings` command. Necessary values for the app target and the extension target: `CODE_SIGN_IDENTITY` is `-`, `DEVELOPMENT_TEAM` is empty, `PRODUCT_BUNDLE_IDENTIFIER` follows E4, and the two `MACOSX_DEPLOYMENT_TARGET` values are equal and not later than 27.2 (K10). If a value is different: change that setting in `project.pbxproj` and report it. Do not change other settings. Changes: `xcode/**/project.pbxproj` at most.
+8. Run the `-showBuildSettings` command. Necessary values for the app target and the extension target: `CODE_SIGN_IDENTITY` is `-`, `DEVELOPMENT_TEAM` is empty, `PRODUCT_BUNDLE_IDENTIFIER` follows E4, and the two `MACOSX_DEPLOYMENT_TARGET` values are equal and not later than 27.2 (K10). If a value is different: change that setting in `project.xcproj` and report it. Do not change other settings. Changes: `xcode/**/project.xcproj` at most.
 9. Run the build command. Keep the list of warnings for the report. Creates: `build/` (ignored).
 10. Run C3 to C9.
 11. Report to the main session: the packager output, the list of generated files, each edit of steps 7 and 8, the build warnings, the results C1 to C9, and each difference to K1 and to the "expected" statements of 8.2. The main session writes them into `docs/SPIKES.md` and corrects this plan.
@@ -501,7 +511,7 @@ The coding session does not: open the app, start or quit Safari, change a Safari
 - C6. `codesign --verify --deep --strict "$APP"` has exit code 0. `codesign -dv "$APP" 2>&1` has `Signature=adhoc` and `TeamIdentifier=not set`. `codesign -d --entitlements - "$APPEX" 2>/dev/null` has `com.apple.security.app-sandbox`.
 - C7. `grep -rnF -e "$HOME" -e "$USER" -e "$(id -F)" xcode extension .gitignore` prints nothing. The generated files have no name of another browser product (read them; this plan does not write such names, so there is no pattern here).
 - C8. `git status --short` shows only: the 12 renames into `extension/`, the two changed lines (`git diff HEAD -- test automation` shows one line each), `.gitignore`, and after part 2 `xcode/`. `git diff HEAD -M --summary` shows each rename with `(100%)`. No path with `build/` or `xcuserdata/`.
-- C9. `grep -nE 'path = "?/' "$PROJECT/project.pbxproj"` prints nothing (all references are relative).
+- C9. `grep -nE '"path": "/' "$PROJECT/project.xcproj"` prints nothing (all references are relative). Measured: they have the form `../../../extension/<file>`.
 
 #### 8.2.6 Checklist for the person (only the user can do these)
 
@@ -528,7 +538,7 @@ The coding session does not: open the app, start or quit Safari, change a Safari
 | W9 | The packaged build is a new extension for Safari: the data of the temporary install is not there, and the grant and the new-tab selection are necessary again (not verified; U5 (f)). | Low, one time. | Accepted. No export function is planned. |
 | W10 | The temporary install and the packaged build are on at the same time: two sidebars, two new-tab pages. | Low. | U3, U7. |
 | W11 | `xcodebuild` stops because the first start of Xcode is not done, or a build tool asks for a licence again after an Xcode update. | Low. | U1. The coding session does not run `sudo`. |
-| W12 | Xcode changes `project.pbxproj` when the user opens the project (settings update, team). | Low. | `git diff` before each commit; `xcuserdata/` is ignored. |
+| W12 | Xcode changes `project.xcproj` when the user opens the project (settings update, team). | Low. | `git diff` before each commit; `xcuserdata/` is ignored. |
 | W13 | The deployment target of the generated project is old and gives warnings, or the two targets are different (K10). | Low. | Step 8 makes them equal. The final value is a release decision. |
 
 #### 8.2.8 What stays for the release step (WP5b, after enrollment)
@@ -588,5 +598,5 @@ The name rule stays: no file of the repository has the name of another browser p
 - Q3. Answered: Google. Q4. Answered: default `push`.
 - Q5. Answered 2026-12-15: the extension must work on every website. You give the "Always Allow on Every Website" grant one time in step P3; in the spike rounds you gave single-site grants. The screenshot copy test is in section 7.
 - Q6. Answered 2026-12-15 and 2026-12-16: way A of 8.1 (an Xcode project); no enrollment in the Apple Developer Program now, so WP5a is a local build with no certificate, and the release (WP5b) is later; the name is "Tab Sidebar" and no file has the name of another browser product; macOS only; the first-run wait before the grant (8.4) stays open with no fix.
-- Q7. Answered 2026-12-16: the user approved the six recommendations for E1 to E6 of 8.2.1. The value of `<PREFIX>` for E4 is still open; part 2 of WP5a needs it. The recommendations were: E1 B (move the extension files to `extension/`), E2 A (project in `xcode/`, committed), E3 A ("Sign to Run Locally"), E4 A (you give the final bundle identifier prefix now), E5 A (generated app, no change), E6 A (no icon work now). Only E4 needs a value from you. If you approve E1 B, these parts of this plan become out of date and the main session corrects them in the next revision: the file tree of section 2, the WP5 row of section 3, the folder in P1 and the text of R1 in section 6, and the "Work state" line at the top (it is already out of date: WP1 and WP3 are built).
+- Q7. Answered 2026-12-16: the user approved the six recommendations for E1 to E6 of 8.2.1. The user gave no value of `<PREFIX>` for E4, so part 2 used the placeholder `com.example` (E4 option B): the identifier changes before a store release. The recommendations were: E1 B (move the extension files to `extension/`), E2 A (project in `xcode/`, committed), E3 A ("Sign to Run Locally"), E4 A (you give the final bundle identifier prefix now), E5 A (generated app, no change), E6 A (no icon work now). Only E4 needs a value from you. If you approve E1 B, these parts of this plan become out of date and the main session corrects them in the next revision: the file tree of section 2, the WP5 row of section 3, the folder in P1 and the text of R1 in section 6, and the "Work state" line at the top (it is already out of date: WP1 and WP3 are built).
 - Q8. Open: do you want the Personal Team measurement V5b (8.2.6, U6)? It needs a sign-in to Xcode with your Apple Account. Recommendation: only if V5a shows that the local build is not usable for daily work.

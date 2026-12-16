@@ -287,3 +287,45 @@ Permission questions (times from the Safari log; the log does not contain the te
 3. P4: WP2 (a) on github.com, and (h) to (l). Also the pointer part of (g), after step 2.
 4. P6: WP3 (a) six times, (b), and (g) (`hello world` + Enter).
 5. P7, P8 (one look in the normal profile), P9.
+
+## WP5a results (2026-12-16, Xcode 27.3, build 27C47)
+
+Coding session, checked again by the main session. The built app was not opened and Safari was not used.
+
+Preconditions that were necessary (the person did both): `sudo xcodebuild -license`, then `sudo xcodebuild -runFirstLaunch`. After the licence only, the packager stopped with "A required plugin failed to load", and `xcodebuild -checkFirstLaunchStatus` had the exit code 69.
+
+Packager, from the repository root:
+`xcrun safari-web-extension-packager extension --project-location xcode --app-name "Tab Sidebar" --bundle-identifier com.example.tab-sidebar --macos-only --swift --no-open --no-prompt`
+Exit code 0. No question, no warning about a manifest key, Xcode did not open, and no file in `extension/` changed. It made 26 files in `xcode/Tab Sidebar/`.
+
+Differences from the plan and from K1:
+
+| Point | Measured |
+|-------|----------|
+| Project file | `Tab Sidebar.xcodeproj/project.xcproj`, a JSON-like text file of 255 lines. There is no `project.pbxproj`. |
+| References | Relative: `../../../extension/<file>`, one for each root file and one for the folder `icons`. A new root file must be added by hand. |
+| App identifier | The packager prints `com.example.tab-sidebar` but writes `com.example.Tab-Sidebar`. Corrected by hand (`project.xcproj` line 138). The extension has `com.example.tab-sidebar.Extension`. |
+| Deployment target | App 27.2; extension 12.0, set to 27.2 by hand (line 173). |
+| Personal data | Three Swift files had a comment line "Created by" with the full name of the user. Removed. No user name, team id, organization name or absolute path. |
+| Icons | All 10 `AppIcon` sizes made from the 128 px icon. No icon warning. |
+| Signing | `CODE_SIGN_IDENTITY = -` and no team, by default. |
+| Version | App and extension 1.0 (build 1); manifest 0.1.0. |
+| Build settings | `-showBuildSettings` with `-scheme` shows only the app target; `-target "Tab Sidebar Extension"` shows the extension. |
+
+A new packager run or `--rebuild-project` can bring back the wrong identifier, the name lines and the 12.0 target.
+
+Build: `xcodebuild -project "xcode/Tab Sidebar/Tab Sidebar.xcodeproj" -scheme "Tab Sidebar" -configuration Debug -derivedDataPath build build` gave `** BUILD SUCCEEDED **` in 21 s. Warnings: "Using the first of multiple matching destinations"; "Metadata extraction skipped, no AppIntents.framework dependency found" (two times). Note: "Disabling hardened runtime with ad-hoc codesigning".
+
+| Criterion | Result | Decisive output |
+|-----------|--------|-----------------|
+| C1 | PASS | 24 pass, 0 fail |
+| C2 | PASS | `"version": "0.1.0",` |
+| C3 | PASS | `** BUILD SUCCEEDED **` |
+| C4 | PASS | `diff -r extension "$APPEX/Contents/Resources"` prints nothing |
+| C5 | PASS | `com.example.tab-sidebar`, `com.example.tab-sidebar.Extension`, `com.apple.Safari.web-extension` |
+| C6 | PASS | verify exit code 0; `Signature=adhoc`; `TeamIdentifier=not set`; the sandbox entitlement is there |
+| C7 | PASS | prints nothing (before the edits: the three name lines) |
+| C8 | PASS | `git status --short` shows only `?? xcode/` |
+| C9 | PASS, with `grep -nE '"path": "/'` on `project.xcproj` | prints nothing |
+
+Registration (different from K10): the build alone registered the extension. `pluginkit -mAvvv -p com.apple.Safari.web-extension` lists `com.example.tab-sidebar.Extension(1.0)` with the path of the app in `build/`, although nobody opened the app. Not measured: if Safari lists it (V5a, the person steps U3 to U5 of the plan).
