@@ -47,11 +47,16 @@ async function addSidebar() {
     pushed = sidebarMode !== "hover" && wideWindow.matches && !printing;
     if (pushed) {
       document.documentElement.style.setProperty("margin-left", SIDEBAR_WIDTH, "important");
+      // A page that sets its own width (Gmail: 100%) moves with the margin but does not get narrower.
+      document.documentElement.style.setProperty("width", `calc(100% - ${SIDEBAR_WIDTH})`, "important");
     } else {
       document.documentElement.style.removeProperty("margin-left");
+      document.documentElement.style.removeProperty("width");
     }
     zone.style.setProperty("display", printing ? "none" : "block", "important");
     setOpen(pushed);
+    // A page that calculates its layout in script does it again only after a resize event.
+    window.dispatchEvent(new Event("resize"));
   }
 
   zone.addEventListener("mouseenter", () => setOpen(true));

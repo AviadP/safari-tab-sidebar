@@ -345,3 +345,15 @@ Not measured: if the V5b build still works after 8 days (K5), and after the cert
 
 Safari profiles (the person): in a second Safari profile the extension was not on. By Apple's documentation, each profile has its own list (Settings > Profiles > the profile > Extensions), and extensions are off in a new profile.
 
+
+## Visible mode on a page that sets its own width (2026-12-17, the person, Safari 27.2)
+
+Symptom: with the sidebar in the visible mode, Gmail was cut at the right side. Only the edge mode (Control+Shift+K) restored it; "Actual Size" and a reload did not.
+
+Measured in the page (window 2560 px wide): `html` and `body` had the width 2560 and started at 240; `body` had `overflow-x: hidden`; the main block had the inline style `width: 2560px`, written by the script of the page. So the page sets its width to 100%, and the left margin of the sidebar only moved it.
+
+Live test in the console: `width: calc(100% - 240px) !important` on `html` alone did not repair the layout; together with a `resize` event on `window` it did.
+
+Fix in `applyMode` of `extension/content.js`: the visible mode also sets this width, the other mode removes it, and each call sends a `resize` event. Result (the person, Personal Team build): Gmail is complete in the visible mode.
+
+Not covered: a page that takes its width from `window.innerWidth`, and a page with a padding or a border on `html` (it can become slightly too wide in the visible mode).
